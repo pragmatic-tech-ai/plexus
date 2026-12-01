@@ -620,7 +620,10 @@ test.describe('runtime publishing live loop', () => {
             // Step 2b: sign the app in to the account (scripted: no browser) so contribute/publish
             // run through the relay with a real desktop session.
             await test.step('desktop sign-in', async () => {
-                await signIn.SignIn(l!.app, l!.win, isolated)
+                // The placed Hosted hive's owner is not discoverable by email on the hermetic platform, so the
+                // sign-in types the hive's own console address (stack.json tenantPlaneOrigin) when the stack named
+                // one; in realm mode that still brokers to the realm, so CheckAuthorizeUrl holds.
+                await signIn.SignIn(l!.app, l!.win, isolated, { ConsoleAddress: signIn.ConsoleAddress })
                 // Realm mode: the sign-in ran at the realm as plexus (a console-brokered fallback fails here).
                 realm?.CheckAuthorizeUrl(signIn.LastAuthorizeUrl)
             })

@@ -24,6 +24,11 @@ export class E2eStackInputs
     public static readonly SignInEnv = 'PLEXUS_E2E_SIGN_IN'
     public static readonly RealmIssuerEnv = 'PLEXUS_E2E_REALM_ISSUER'
     public static readonly DesktopCaFileEnv = 'PLEXUS_E2E_DESKTOP_CA_FILE'
+    // The placed hive's own console origin (stack.json tenantPlaneOrigin): the in-hive console address a desktop
+    // sign-in types to reach the hive directly, instead of discovering its tenant from the platform. A Hosted hive's
+    // owner is not discoverable by email on the hermetic platform (its fingerprint key is minted in-cluster and its
+    // email domain is the hive subdomain, which no DNS verifies), so the live-loop sign-in types this address.
+    public static readonly ConsoleAddressEnv = 'PLEXUS_E2E_CONSOLE_ADDRESS'
     private static readonly Utf8 = 'utf8'
     // stack.json keys that hold file paths.
     private static readonly FileKeys: readonly string[] = ['ownerPasswordFile', 'idpCaFile', 'idpCertFile', 'operatorPasswordFile', 'desktopCaFile']
@@ -39,6 +44,7 @@ export class E2eStackInputs
         [E2eStackInputs.SignInEnv, 'signIn'],
         [E2eStackInputs.RealmIssuerEnv, 'realmIssuer'],
         [E2eStackInputs.DesktopCaFileEnv, 'desktopCaFile'],
+        [E2eStackInputs.ConsoleAddressEnv, 'tenantPlaneOrigin'],
     ]
 
     // The environment with the stack's inputs underneath; the environment itself without PLEXUS_E2E_STACK

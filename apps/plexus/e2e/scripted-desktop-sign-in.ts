@@ -144,6 +144,7 @@ export class ScriptedDesktopSignIn
     public static readonly IdpCaFileEnv = E2eStackInputs.IdpCaFileEnv
     public static readonly IdpLoginEnv = E2eStackInputs.IdpLoginEnv
     public static readonly IdpCertFileEnv = E2eStackInputs.IdpCertFileEnv
+    public static readonly ConsoleAddressEnv = E2eStackInputs.ConsoleAddressEnv
     public static readonly StackEnv = E2eStackInputs.StackEnv
     public static readonly IdpLoginBrowser = IdpLoginKind.Browser
     public static readonly IdpResolverRulesEnv = 'PLEXUS_E2E_IDP_RESOLVER_RULES'
@@ -211,6 +212,7 @@ export class ScriptedDesktopSignIn
         private readonly platformEmail: string,
         private readonly platformPassword: string | undefined,
         private readonly platformLogin: IIdpLogin,
+        private readonly consoleAddress: string | undefined,
     )
     {
     }
@@ -219,6 +221,14 @@ export class ScriptedDesktopSignIn
     public get HasPlatformLogin(): boolean
     {
         return this.platformPassword !== undefined
+    }
+
+    // The placed hive's own console address when the stack named one (stack.json tenantPlaneOrigin): the
+    // live-loop spec passes it as SignIn's ConsoleAddress so the owner signs in at the hive directly (a Hosted
+    // hive's owner is not discoverable by email on the hermetic platform). Undefined leaves SignIn on discovery.
+    public get ConsoleAddress(): string | undefined
+    {
+        return this.consoleAddress
     }
 
     // Whether the last AttemptConsoleSignIn saw the app open any URL in a browser.
@@ -265,7 +275,7 @@ export class ScriptedDesktopSignIn
             ? new IdpBrowserLogin([IdpBrowserLogin.SpkiPinFromPemFile(platformCertFile)])
             : login
         return new ScriptedDesktopSignIn(email, password, S.Value(env, S.PlatformAddressEnv) ?? S.LocalPlatformAddress, S.Value(env, S.TenantEnv), login,
-            S.Value(env, S.PlatformEmailEnv) ?? email, platformPassword, platformLogin)
+            S.Value(env, S.PlatformEmailEnv) ?? email, platformPassword, platformLogin, S.Value(env, S.ConsoleAddressEnv))
     }
 
     // The authorize URL the last SignIn's IdP login ran on (the realm's own on the realm path); undefined

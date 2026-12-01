@@ -36,6 +36,11 @@ describe('E2eStackInputs.Merge', () => {
         expect(merged[E2eStackInputs.DesktopCaFileEnv]).toBe('C:/stack/desktop-ca.pem')
     })
 
+    it('fills the console address from the stack\'s tenantPlaneOrigin (the hive\'s own console, typed instead of discovered)', () => {
+        const placed = { ...stack, tenantPlaneOrigin: 'https://e2e-7w3i.hives.pragmatic-tech.ai' }
+        expect(E2eStackInputs.Merge({}, placed)[E2eStackInputs.ConsoleAddressEnv]).toBe('https://e2e-7w3i.hives.pragmatic-tech.ai')
+    })
+
     it('lets a set variable win and ignores blank ones', () => {
         const merged = E2eStackInputs.Merge({ PLEXUS_E2E_TENANT: 'other', PLEXUS_E2E_OWNER_EMAIL: '  ' }, stack)
         expect(merged.PLEXUS_E2E_TENANT).toBe('other')
