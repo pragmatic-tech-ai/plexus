@@ -62,17 +62,17 @@
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",
-    "@pragmatic-tech-ai/mural": "^0.67.0",
-    "@pragmatic-tech-ai/pragmatic-realm-custom": "^0.13.0",
-    "@pragmatic-tech-ai/todl": "^0.66.1",
-    "@pragmatic-tech-ai/todl-runtime": "^0.7.0",
+    "@pragmatic-tech-ai/mural": "*",
+    "@pragmatic-tech-ai/pragmatic-realm-custom": "*",
+    "@pragmatic-tech-ai/todl": "*",
+    "@pragmatic-tech-ai/todl-runtime": "*",
     "chokidar": "^5.0.0",
     "electron-updater": "^6.8.9"
   },
   "devDependencies": {
-    "@pragmatic-tech-ai/mural": "^0.67.0",
-    "@pragmatic-tech-ai/todl": "^0.66.1",
-    "@pragmatic-tech-ai/todl-runtime": "^0.7.0",
+    "@pragmatic-tech-ai/mural": "*",
+    "@pragmatic-tech-ai/todl": "*",
+    "@pragmatic-tech-ai/todl-runtime": "*",
     "@types/node": "^26.0.0",
     "electron": "^43.0.0",
     "typescript": "^5.6.0"
