@@ -13,6 +13,20 @@ export interface ITaskProgressSink
     log(line: string): void
 }
 
+// A no-op ITaskProgressSink for non-interactive builds (an agent handler's BuildRemoteFor): there
+// is no task row to narrate, so progress and log lines are discarded. The build itself is driven
+// exactly as the interactive path drives it; only the reporting is silenced.
+export class SilentTaskProgress implements ITaskProgressSink
+{
+    public report(_fraction: number, _note?: string): void
+    {
+    }
+
+    public log(_line: string): void
+    {
+    }
+}
+
 // Maps a TODL engine build's IBuildProgress callbacks onto a background-work task: each
 // project and its actions advance the task fraction, each action start / diagnostic /
 // per-project terminal status appends a log line. A real class implementing IBuildProgress
