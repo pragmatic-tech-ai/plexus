@@ -1,4 +1,4 @@
-import { ErrorCodes, ResponseError, type CypherQueryPageDto, type PageParams } from '@pragmatic-tech-ai/pragmatic-protocol'
+import { ErrorCodes, ResponseError, type CypherQueryPageDto, type GraphLoadedDto, type PageParams } from '@pragmatic-tech-ai/pragmatic-protocol'
 import type { TargetRef } from '@pragmatic-tech-ai/plexus-core/shared/account-api.js'
 import type { AppSummary, EnvironmentContents, EnvironmentCypherParams, GraphSummary, IEnvironmentsApi } from '../../shared/environment-contents-api.js'
 import { RelayAction, RelayConnector, type IRelayConnector, type RelayClient } from '../account/relay-connector.js'
@@ -35,6 +35,13 @@ export class EnvironmentContentsService implements IEnvironmentsApi
     public Cypher(target: TargetRef, cypher: string, params?: EnvironmentCypherParams, page?: PageParams): Promise<CypherQueryPageDto>
     {
         return this.With(target, (client) => client.CypherQuery(cypher, params, page));
+    }
+
+    // The environment's currently loaded (promoted) graph, or null when none is loaded. One inspect
+    // relay per call, closed afterwards.
+    public LoadedGraph(target: TargetRef): Promise<GraphLoadedDto | null>
+    {
+        return this.With(target, (client) => client.GetLoadedGraph())
     }
 
     private async With<T>(target: TargetRef, work: (client: RelayClient) => Promise<T>): Promise<T>

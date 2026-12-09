@@ -6,6 +6,8 @@ import { StorageService } from '../../storage/index.js'
 import type { ISolutionServices } from '../solution-services.js'
 import { RemoteLanguageService } from './remote-language-service.js'
 import type { ILocalBaseResolution, IRemoteLanguageLog, IRemoteLanguageSession } from './remote-language-service.js'
+import { RemoteDiagnosticsFeed, SolutionDiagnosticTargets } from './remote-diagnostics-feed.js'
+import { DiagnosticsService } from '../../../diagnostics/diagnostics-service.js'
 import { SolutionMemberIds } from './solution-member-ids.js'
 
 // The Remote facade: only Language is remote (the environment's shared language service, driven over
@@ -14,6 +16,7 @@ import { SolutionMemberIds } from './solution-member-ids.js'
 export class RemoteSolutionServices implements ISolutionServices, IDisposable
 {
     private readonly language: RemoteLanguageService
+    private readonly diagnosticsFeed: RemoteDiagnosticsFeed
 
     public constructor(
         private readonly provider: IServiceProvider,
@@ -24,11 +27,14 @@ export class RemoteSolutionServices implements ISolutionServices, IDisposable
     {
         const memberIds = new SolutionMemberIds(() => this.Manager.ActiveSolution)
         this.language = new RemoteLanguageService(session, localBase, memberIds, log)
+        // Pushed remote diagnostics land in the same store local ones do.
+        this.diagnosticsFeed = new RemoteDiagnosticsFeed(this.language, () => provider.getRequired(DiagnosticsService.Key), new SolutionDiagnosticTargets(() => this.Manager.ActiveSolution))
     }
 
-    // Tears down the language service's session subscriptions.
+    // Tears down the language service's session subscriptions and the diagnostics feed.
     public dispose(): void
     {
+        this.diagnosticsFeed.dispose()
         this.language.dispose()
     }
 

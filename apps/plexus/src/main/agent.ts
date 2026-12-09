@@ -7,10 +7,10 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-    AgentChannel, APPROVE_TOOL_QUALIFIED, ASK_TOOL_QUALIFIED, CREATE_PROJECT_TOOL_QUALIFIED, CLOSE_SOLUTION_TOOL_QUALIFIED, CREATE_SOLUTION_TOOL_QUALIFIED, OPEN_SOLUTION_TOOL_QUALIFIED, DIAGNOSTICS_TOOL_QUALIFIED, FILES_TOOL_QUALIFIED, GET_PROBLEMS_TOOL_QUALIFIED, MODEL_TOOL_QUALIFIED, SOLUTIONS_TOOL_QUALIFIED,
+    AgentChannel, APPROVE_TOOL_QUALIFIED, ASK_TOOL_QUALIFIED, CREATE_PROJECT_TOOL_QUALIFIED, CLOSE_SOLUTION_TOOL_QUALIFIED, CREATE_SOLUTION_TOOL_QUALIFIED, OPEN_SOLUTION_TOOL_QUALIFIED, CONTRIBUTE_GRAPH_TOOL_QUALIFIED, DEPLOY_APPLICATION_TOOL_QUALIFIED, RUN_TEST_TOOL_QUALIFIED, BUILD_SOLUTION_TOOL_QUALIFIED, RUNTIME_TOOL_QUALIFIED, DIAGNOSTICS_TOOL_QUALIFIED, FILES_TOOL_QUALIFIED, GET_PROBLEMS_TOOL_QUALIFIED, MODEL_TOOL_QUALIFIED, SOLUTIONS_TOOL_QUALIFIED,
     MCP_SERVER_KEY, REFRESH_TOOL_QUALIFIED,
     type ApprovalRule, type CreateProjectResult, type FilesResult, type GetProblemsResult, type ModelQueryResult, type ProjectCatalog, type QuestionAnswer,
-    type CloseSolutionResult, type CreateSolutionResult, type OpenSolutionResult, type RefreshProjectResult, type SolutionsResult, type TaggedAgentEvent, type ToolApprovalAnswer,
+    type CloseSolutionResult, type CreateSolutionResult, type OpenSolutionResult, type ContributeGraphResult, type DeployApplicationResult, type RunTestResult, type BuildSolutionResult, type RuntimeResult, type RefreshProjectResult, type SolutionsResult, type TaggedAgentEvent, type ToolApprovalAnswer,
 } from '../shared/agent-api.js'
 import { SkillChannel, type SkillDescriptor } from '../shared/skill-api.js'
 import { GET_SKILL_CONTEXT_TOOL_QUALIFIED } from '../shared/agent-api.js'
@@ -69,10 +69,10 @@ export async function registerAgentHandlers(): Promise<void>
         servers: {
             [MCP_SERVER_KEY]: { type: 'http', url: mcpServer.Url, tagSession: true },
         },
-        // The four Plexus MCP tools + read-only built-ins auto-approve; everything
+        // The Plexus MCP tools + read-only built-ins auto-approve; everything
         // else (Bash, WebFetch, Write outside edits, …) routes to approve_tool.
         allowedTools: [ASK_TOOL_QUALIFIED, REFRESH_TOOL_QUALIFIED, CREATE_PROJECT_TOOL_QUALIFIED, GET_PROBLEMS_TOOL_QUALIFIED,
-                       DIAGNOSTICS_TOOL_QUALIFIED, FILES_TOOL_QUALIFIED, MODEL_TOOL_QUALIFIED, SOLUTIONS_TOOL_QUALIFIED, CLOSE_SOLUTION_TOOL_QUALIFIED, CREATE_SOLUTION_TOOL_QUALIFIED, OPEN_SOLUTION_TOOL_QUALIFIED, GET_SKILL_CONTEXT_TOOL_QUALIFIED, PROPOSE_MODEL_PATCH_TOOL_QUALIFIED, 'Read', 'Glob', 'Grep', 'LS'],
+                       DIAGNOSTICS_TOOL_QUALIFIED, FILES_TOOL_QUALIFIED, MODEL_TOOL_QUALIFIED, SOLUTIONS_TOOL_QUALIFIED, CLOSE_SOLUTION_TOOL_QUALIFIED, CREATE_SOLUTION_TOOL_QUALIFIED, OPEN_SOLUTION_TOOL_QUALIFIED, CONTRIBUTE_GRAPH_TOOL_QUALIFIED, DEPLOY_APPLICATION_TOOL_QUALIFIED, RUN_TEST_TOOL_QUALIFIED, BUILD_SOLUTION_TOOL_QUALIFIED, RUNTIME_TOOL_QUALIFIED, GET_SKILL_CONTEXT_TOOL_QUALIFIED, PROPOSE_MODEL_PATCH_TOOL_QUALIFIED, 'Read', 'Glob', 'Grep', 'LS'],
         // Turn off Claude Code's built-in AskUserQuestion (it can't render in
         // headless -p mode → fails), so the model uses our MCP tool instead.
         disallowedTools: ['AskUserQuestion'],
@@ -126,6 +126,10 @@ export async function registerAgentHandlers(): Promise<void>
     ipcMain.handle(AgentChannel.RefreshProjectResult, (_e, result: RefreshProjectResult): void => {
         mcpServer.resolveRefresh(result)
     })
+    // The renderer's runtime read outcome → unblock the runtime tool call.
+    ipcMain.handle(AgentChannel.RuntimeResult, (_e, result: RuntimeResult): void => {
+        mcpServer.resolveRuntime(result)
+    })
     // The renderer's create outcome → unblock the create_project tool call.
     ipcMain.handle(AgentChannel.CreateProjectResult, (_e, result: CreateProjectResult): void => {
         mcpServer.resolveCreate(result)
@@ -146,6 +150,10 @@ export async function registerAgentHandlers(): Promise<void>
     ipcMain.handle(AgentChannel.CloseSolutionResult, (_e, result: CloseSolutionResult): void => {
         mcpServer.resolveCloseSolution(result)
     })
+    // The renderer's build outcome → unblock the build_solution tool call.
+    ipcMain.handle(AgentChannel.BuildSolutionResult, (_e, result: BuildSolutionResult): void => {
+        mcpServer.resolveBuildSolution(result)
+    })
     // The renderer's create outcome → unblock the create_solution tool call.
     ipcMain.handle(AgentChannel.CreateSolutionResult, (_e, result: CreateSolutionResult): void => {
         mcpServer.resolveCreateSolution(result)
@@ -153,6 +161,18 @@ export async function registerAgentHandlers(): Promise<void>
     // The renderer's open outcome → unblock the open_solution tool call.
     ipcMain.handle(AgentChannel.OpenSolutionResult, (_e, result: OpenSolutionResult): void => {
         mcpServer.resolveOpenSolution(result)
+    })
+    // The renderer's contribute outcome → unblock the contribute_graph tool call.
+    ipcMain.handle(AgentChannel.ContributeGraphResult, (_e, result: ContributeGraphResult): void => {
+        mcpServer.resolveContributeGraph(result)
+    })
+    // The renderer's deploy outcome → unblock the deploy_application tool call.
+    ipcMain.handle(AgentChannel.DeployApplicationResult, (_e, result: DeployApplicationResult): void => {
+        mcpServer.resolveDeployApplication(result)
+    })
+    // The renderer's run-test outcome → unblock the run_test tool call.
+    ipcMain.handle(AgentChannel.RunTestResult, (_e, result: RunTestResult): void => {
+        mcpServer.resolveRunTest(result)
     })
     // The renderer's storage outcome → unblock the files tool call.
     ipcMain.handle(AgentChannel.FilesResult, (_e, result: FilesResult): void => {

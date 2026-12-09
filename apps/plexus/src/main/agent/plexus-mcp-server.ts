@@ -36,6 +36,12 @@ import {
     CLOSE_SOLUTION_TOOL_NAME,
     CREATE_SOLUTION_TOOL_NAME,
     OPEN_SOLUTION_TOOL_NAME,
+    CONTRIBUTE_GRAPH_TOOL_NAME,
+    DEPLOY_APPLICATION_TOOL_NAME,
+    RUN_TEST_TOOL_NAME,
+    BUILD_SOLUTION_TOOL_NAME,
+    RUNTIME_TOOL_NAME,
+    RuntimeMode,
     FILES_TOOL_NAME,
     FILES_TOOL_QUALIFIED,
     FilesMode,
@@ -59,8 +65,18 @@ import {
     type CloseSolutionResult,
     type CreateSolutionRequest,
     type CreateSolutionResult,
+    type ContributeGraphRequest,
+    type ContributeGraphResult,
+    type DeployApplicationRequest,
+    type DeployApplicationResult,
+    type RunTestRequest,
+    type RunTestResult,
     type OpenSolutionRequest,
     type OpenSolutionResult,
+    type BuildSolutionRequest,
+    type BuildSolutionResult,
+    type RuntimeRequest,
+    type RuntimeResult,
     type FilesRequest,
     type FilesResult,
     type GetProblemsResult,
@@ -110,6 +126,11 @@ export class PlexusMcpServer
     private readonly pendingCreateSolution = new Map<string, (result: CreateSolutionResult) => void>()
     private readonly pendingOpenSolution = new Map<string, (result: OpenSolutionResult) => void>()
     private readonly pendingCloseSolution = new Map<string, (result: CloseSolutionResult) => void>()
+    private readonly pendingBuildSolution = new Map<string, (result: BuildSolutionResult) => void>()
+    private readonly pendingContributeGraph = new Map<string, (result: ContributeGraphResult) => void>()
+    private readonly pendingDeployApplication = new Map<string, (result: DeployApplicationResult) => void>()
+    private readonly pendingRunTest = new Map<string, (result: RunTestResult) => void>()
+    private readonly pendingRuntime = new Map<string, (result: RuntimeResult) => void>()
     private readonly pendingSolutions = new Map<string, (result: SolutionsResult) => void>()
     // Pending tool-approval requests, keyed by minted id → a resolver that takes the
     // user's decision (or a timeout-supplied AllowOnce).
@@ -137,9 +158,16 @@ export class PlexusMcpServer
     private static readonly ModelTimeout = 'Timed out waiting for the Plexus UI to answer the model query.'
     private static readonly CloseSolutionNoWindow = 'No Plexus window is available to close the solution.'
     private static readonly CloseSolutionTimeout = 'Timed out waiting for the Plexus UI to close the solution.'
+    private static readonly BuildSolutionNoWindow = 'No Plexus window is available to build the solution.'
+    private static readonly BuildSolutionTimeout = 'Timed out waiting for the Plexus UI to build the solution.'
+    private static readonly RuntimeNoWindow = 'No Plexus window is available to read the runtime environment.'
+    private static readonly RuntimeTimeout = 'Timed out waiting for the Plexus UI to read the runtime environment.'
     private static readonly SolutionsNoWindow = 'No Plexus window is available to query solutions.'
     private static readonly SolutionsTimeout = 'Timed out waiting for the Plexus UI to answer the solutions query.'
     private static readonly CreateSolutionNoWindow = 'No Plexus window is available to create a solution.'
+    private static readonly ContributeGraphNoWindow = 'No Plexus window is available to contribute a graph.'
+    private static readonly DeployApplicationNoWindow = 'No Plexus window is available to deploy an application.'
+    private static readonly RunTestNoWindow = 'No Plexus window is available to run a test.'
     private static readonly OpenSolutionNoWindow = 'No Plexus window is available to open a solution.'
     private static readonly ServerClosed = 'Server closed.'
     private static readonly DenyBehavior = 'deny'
@@ -153,7 +181,10 @@ export class PlexusMcpServer
 
     // timeoutMs guards refresh_project against a dead/absent renderer so the tool
     // never hangs. ask_user_question has no timeout — the user may take their time.
-    constructor(private readonly timeoutMs = 30000) {}
+    // buildTimeoutMs is a separate, generous guard for build_solution: a whole-solution
+    // artifact build (every member) can be slow, so it gets far longer than the quick
+    // read/refresh round-trips before giving up on the renderer.
+    constructor(private readonly timeoutMs = 30000, private readonly buildTimeoutMs = 600000) {}
 
     // Renderer→server context handoff (via IPC in agent.ts). Set before the turn,
     // cleared on session close.
@@ -383,6 +414,62 @@ export class PlexusMcpServer
         })
     }
 
+    // Deliver the renderer's build outcome to a blocked build_solution call; no-op if stale.
+    public resolveBuildSolution(result: BuildSolutionResult): void
+    {
+        const done = this.pendingBuildSolution.get(result.id)
+        if (done === undefined) return
+        this.pendingBuildSolution.delete(result.id)
+        done(result)
+    }
+
+    // The `build_solution` tool: a direct action, no card and no approval. Emit a BuildSolution
+    // request and await the renderer's per-member outcome, guarded by the generous buildTimeoutMs
+    // (a whole-solution build can be slow).
+    public requestBuildSolution(sessionId: string, req: Omit<BuildSolutionRequest, 'id'>): Promise<BuildSolutionResult>
+    {
+        const id = `bs${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, ok: false, members: [], error: PlexusMcpServer.BuildSolutionNoWindow })
+        return new Promise<BuildSolutionResult>((resolve) =>
+        {
+            const timer = setTimeout(() =>
+            {
+                if (this.pendingBuildSolution.delete(id)) resolve({ id, ok: false, members: [], error: PlexusMcpServer.BuildSolutionTimeout })
+            }, this.buildTimeoutMs)
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingBuildSolution.set(id, (result) => { clearTimeout(timer); resolve(result) })
+            this.emit(sessionId, { Kind: AgentEventKind.BuildSolution, Request: { ...req, id } })
+        })
+    }
+
+    // Deliver the renderer's read outcome to a blocked runtime call; no-op if stale.
+    public resolveRuntime(result: RuntimeResult): void
+    {
+        const done = this.pendingRuntime.get(result.id)
+        if (done === undefined) return
+        this.pendingRuntime.delete(result.id)
+        done(result)
+    }
+
+    // The `runtime` tool: a read-only look at a deployed environment's graphs / loaded graph / one
+    // Cypher page. No card and no approval — emit a Runtime request and await the renderer's reply,
+    // guarded by timeoutMs so a dead renderer never hangs the tool.
+    public requestRuntime(sessionId: string, req: Omit<RuntimeRequest, 'id'>): Promise<RuntimeResult>
+    {
+        const id = `rt${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, error: PlexusMcpServer.RuntimeNoWindow })
+        return new Promise<RuntimeResult>((resolve) =>
+        {
+            const timer = setTimeout(() =>
+            {
+                if (this.pendingRuntime.delete(id)) resolve({ id, error: PlexusMcpServer.RuntimeTimeout })
+            }, this.timeoutMs)
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingRuntime.set(id, (result) => { clearTimeout(timer); resolve(result) })
+            this.emit(sessionId, { Kind: AgentEventKind.Runtime, Request: { ...req, id } })
+        })
+    }
+
     // Deliver the renderer's card outcome to a blocked create_solution call; no-op if stale.
     public resolveCreateSolution(result: CreateSolutionResult): void
     {
@@ -427,6 +514,75 @@ export class PlexusMcpServer
             // Register BEFORE emitting so a fast reply can't race pending.set.
             this.pendingOpenSolution.set(id, resolve)
             this.emit(sessionId, { Kind: AgentEventKind.OpenSolution, Request: { ...req, id } })
+        })
+    }
+
+    // Deliver the renderer's card outcome to a blocked contribute_graph call; no-op if stale.
+    public resolveContributeGraph(result: ContributeGraphResult): void
+    {
+        const done = this.pendingContributeGraph.get(result.id)
+        if (done === undefined) return
+        this.pendingContributeGraph.delete(result.id)
+        done(result)
+    }
+
+    // The `contribute_graph` tool: a card-gated action. Emit a ContributeGraph request and await the
+    // user's decision. No timeout — a human reviews the card. No sink → resolve cancelled.
+    public requestContributeGraph(sessionId: string, req: Omit<ContributeGraphRequest, 'id'>): Promise<ContributeGraphResult>
+    {
+        const id = `cg${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, contributed: false, cancelled: true, error: PlexusMcpServer.ContributeGraphNoWindow })
+        return new Promise<ContributeGraphResult>((resolve) =>
+        {
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingContributeGraph.set(id, resolve)
+            this.emit(sessionId, { Kind: AgentEventKind.ContributeGraph, Request: { ...req, id } })
+        })
+    }
+
+    // Deliver the renderer's card outcome to a blocked deploy_application call; no-op if stale.
+    public resolveDeployApplication(result: DeployApplicationResult): void
+    {
+        const done = this.pendingDeployApplication.get(result.id)
+        if (done === undefined) return
+        this.pendingDeployApplication.delete(result.id)
+        done(result)
+    }
+
+    // The `deploy_application` tool: a card-gated action. Emit a DeployApplication request and await the
+    // user's decision. No timeout — a human reviews the card. No sink → resolve cancelled.
+    public requestDeployApplication(sessionId: string, req: Omit<DeployApplicationRequest, 'id'>): Promise<DeployApplicationResult>
+    {
+        const id = `da${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, deployed: false, cancelled: true, error: PlexusMcpServer.DeployApplicationNoWindow })
+        return new Promise<DeployApplicationResult>((resolve) =>
+        {
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingDeployApplication.set(id, resolve)
+            this.emit(sessionId, { Kind: AgentEventKind.DeployApplication, Request: { ...req, id } })
+        })
+    }
+
+    // Deliver the renderer's card outcome to a blocked run_test call; no-op if stale.
+    public resolveRunTest(result: RunTestResult): void
+    {
+        const done = this.pendingRunTest.get(result.id)
+        if (done === undefined) return
+        this.pendingRunTest.delete(result.id)
+        done(result)
+    }
+
+    // The `run_test` tool: a card-gated action. Emit a RunTest request and await the user's decision.
+    // No timeout — a human reviews the card. No sink → resolve cancelled.
+    public requestRunTest(sessionId: string, req: Omit<RunTestRequest, 'id'>): Promise<RunTestResult>
+    {
+        const id = `tr${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, ran: false, cancelled: true, error: PlexusMcpServer.RunTestNoWindow })
+        return new Promise<RunTestResult>((resolve) =>
+        {
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingRunTest.set(id, resolve)
+            this.emit(sessionId, { Kind: AgentEventKind.RunTest, Request: { ...req, id } })
         })
     }
 
@@ -545,8 +701,13 @@ export class PlexusMcpServer
         for (const [id, done] of [...this.pendingFiles]) { this.pendingFiles.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingModelQuery]) { this.pendingModelQuery.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingCloseSolution]) { this.pendingCloseSolution.delete(id); done({ id, closed: false, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingBuildSolution]) { this.pendingBuildSolution.delete(id); done({ id, ok: false, members: [], error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingRuntime]) { this.pendingRuntime.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingCreateSolution]) { this.pendingCreateSolution.delete(id); done({ id, created: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingOpenSolution]) { this.pendingOpenSolution.delete(id); done({ id, opened: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingContributeGraph]) { this.pendingContributeGraph.delete(id); done({ id, contributed: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingDeployApplication]) { this.pendingDeployApplication.delete(id); done({ id, deployed: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingRunTest]) { this.pendingRunTest.delete(id); done({ id, ran: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingSolutions]) { this.pendingSolutions.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingApprovals]) { this.pendingApprovals.delete(id); done(ToolApprovalDecision.AllowOnce) }
         for (const [id, done] of [...this.pendingModelPatches]) { this.pendingModelPatches.delete(id); done({ id, decision: ModelPatchDecision.Reject }) }
@@ -734,6 +895,49 @@ export class PlexusMcpServer
         )
 
         server.registerTool(
+            BUILD_SOLUTION_TOOL_NAME,
+            {
+                title: 'Build the active solution',
+                description:
+                    'Builds every member of the active solution into its build artifacts and returns a per-member '
+                    + 'outcome. Optional `flavor` overrides each member\'s default build flavor; omit it to build '
+                    + 'each member\'s default. A member with no applicable build system is reported as "skipped". '
+                    + 'Returns { ok, members:[{ name, ok, status, outputPath?, artifacts?, problems[] }] }; `ok` is '
+                    + 'true only when every member built or was skipped. A whole-solution build can take a while.',
+                inputSchema: { flavor: z.string().optional() },
+            },
+            async ({ flavor }) =>
+            {
+                const result = await this.requestBuildSolution(sessionId, { flavor })
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            RUNTIME_TOOL_NAME,
+            {
+                title: 'Read a deployed environment\'s runtime graph',
+                description:
+                    'Reads a deployed environment\'s graph (read-only). `environment` names it; optional `source` '
+                    + 'picks its source. mode "graphs" lists its graphs ({ name, packageCount }); "loaded" returns '
+                    + 'the currently loaded graph ({ name, packages } or null); "query" runs a read-only Cypher '
+                    + '(`cypher`) and returns the FIRST page { columns, items, truncated, nextCursor? }. '
+                    + 'A signed-out/offline environment or a bad query returns { error }.',
+                inputSchema: {
+                    mode: z.nativeEnum(RuntimeMode),
+                    environment: z.string(),
+                    source: z.string().optional(),
+                    cypher: z.string().optional(),
+                },
+            },
+            async ({ mode, environment, source, cypher }) =>
+            {
+                const result = await this.requestRuntime(sessionId, { mode, environment, source, cypher })
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
             CREATE_SOLUTION_TOOL_NAME,
             {
                 title: 'Create a solution',
@@ -774,6 +978,57 @@ export class PlexusMcpServer
             async (args) =>
             {
                 const result = await this.requestOpenSolution(sessionId, args)
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            CONTRIBUTE_GRAPH_TOOL_NAME,
+            {
+                title: 'Contribute the solution to a graph',
+                description:
+                    'Contributes the active solution\'s packages to graph `graphName` on `environment` (optional `source`) '
+                    + 'after the user confirms a card. Builds the solution first. '
+                    + 'Returns { contributed, graphName, packageCount }, or a cancelled/error result.',
+                inputSchema: { graphName: z.string(), environment: z.string(), source: z.string().optional() },
+            },
+            async (args) =>
+            {
+                const result = await this.requestContributeGraph(sessionId, args)
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            DEPLOY_APPLICATION_TOOL_NAME,
+            {
+                title: 'Deploy an application to an environment',
+                description:
+                    'Deploys the running application `ref` (a project in the active solution) to `environment` (optional `source`) '
+                    + 'after the user confirms a card. Builds the application first. '
+                    + 'Returns { deployed, status, appName, appVersion, reason }, or a cancelled/error result.',
+                inputSchema: { ref: z.string(), environment: z.string(), source: z.string().optional() },
+            },
+            async (args) =>
+            {
+                const result = await this.requestDeployApplication(sessionId, args)
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            RUN_TEST_TOOL_NAME,
+            {
+                title: 'Run an application in an environment for testing',
+                description:
+                    'Builds the application `ref` (a project in the active solution) and loads it into `environment`\'s runtime '
+                    + '(optional `source`) for testing, after the user confirms a card. '
+                    + 'Returns { ran, status, appName, appVersion, appUrl, reason }, or a cancelled/error result.',
+                inputSchema: { ref: z.string(), environment: z.string(), source: z.string().optional() },
+            },
+            async (args) =>
+            {
+                const result = await this.requestRunTest(sessionId, args)
                 return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
             },
         )

@@ -97,6 +97,23 @@ class Fixture
 
 describe('EnvironmentContentsService', () =>
 {
+    it('LoadedGraph returns the loaded graph over an inspect relay and closes it', async () =>
+    {
+        const loaded = { name: 'promoted', packages: [{ id: 'a', version: '1' }], promotedAt: '' }
+        const client = new FakeClient([], [], loaded)
+        const relay = new FakeRelay(client)
+        expect(await new EnvironmentContentsService(relay).LoadedGraph(Fixture.Dev)).toEqual(loaded)
+        expect(relay.Connects).toEqual([{ target: Fixture.Dev, action: RelayAction.Inspect }])
+        expect(client.Closed).toBe(1)
+    })
+
+    it('LoadedGraph returns null when nothing is loaded', async () =>
+    {
+        const client = new FakeClient([], [], null)
+        expect(await new EnvironmentContentsService(new FakeRelay(client)).LoadedGraph(Fixture.Dev)).toBeNull()
+        expect(client.Closed).toBe(1)
+    })
+
     it('merges applications and named graphs over an inspect relay', async () =>
     {
         const client = new FakeClient([{ name: 'northwind', version: '1.0.0' }], [{ name: 'sales', description: '', packageCount: 3, createdAt: '' }], null)

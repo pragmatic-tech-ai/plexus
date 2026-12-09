@@ -13,7 +13,7 @@ import {
 } from '@pragmatic-tech-ai/mural/framework'
 import {
     AgentEventKind, AgentSkillKind,
-    type AgentEvent, type CatalogItem, type CreateProjectRequest, type CreateSolutionRequest, type OpenSolutionRequest, type IAgentApi,
+    type AgentEvent, type CatalogItem, type CreateProjectRequest, type CreateSolutionRequest, type OpenSolutionRequest, type ContributeGraphRequest, type DeployApplicationRequest, type RunTestRequest, type IAgentApi,
 } from '../../../../../shared/agent-api.js'
 import type { IFileSystemApi } from '@pragmatic-tech-ai/plexus-core/shared/file-system-api.js'
 import type { ISkillContextApi, SkillContext } from '../../../../../shared/skill-context-api.js'
@@ -26,6 +26,12 @@ import type { NewProjectResult } from '@pragmatic-tech-ai/plexus-core/renderer/p
 import { NewProjectCard } from './new-project-card.js'
 import { CreateSolutionHandler } from './create-solution-handler.js'
 import { OpenSolutionHandler } from './open-solution-handler.js'
+import { ContributeGraphHandler } from './contribute-graph-handler.js'
+import { DeployApplicationHandler } from './deploy-application-handler.js'
+import { RunTestHandler } from './run-test-handler.js'
+import { IpcEnvironmentRunTester } from '../../../services/environment-run-test/ipc-environment-run-tester.js'
+import { IpcEnvironmentPublisher } from '../../../services/environment-publish/ipc-environment-publisher.js'
+import { ProviderContributeGraphPorts } from './provider-contribute-graph-ports.js'
 import { ModelPatchHandler } from './model-patch-handler.js'
 import { ModelPatchApplier } from '../../architecture-projects/services/model-patch-applier.js'
 import type { ProposedModelPatchRequest } from '../../../../../shared/model-patch-api.js'
@@ -178,6 +184,9 @@ export class ChatSessionsService extends ServiceBase
             createProject: (id, req, reducer) => { void this.handleCreateProject(id, req, reducer) },
             createSolution: (id, req, reducer) => { this.handleCreateSolution(id, req, reducer) },
             openSolution: (id, req, reducer) => { this.handleOpenSolution(id, req, reducer) },
+            contributeGraph: (id, req, reducer) => { this.handleContributeGraph(id, req, reducer) },
+            deployApplication: (id, req, reducer) => { this.handleDeployApplication(id, req, reducer) },
+            runTest: (id, req, reducer) => { this.handleRunTest(id, req, reducer) },
             proposeModelPatch: (id, req, reducer) => this.handleModelPatch(id, req, reducer),
             rename: (id, title) => { void this.Rename(id, title) },
             close: (id) => { const c = this.Open.ToArray().find((x) => x.Id === id); if (c !== undefined) this.Close(c) },
@@ -578,6 +587,29 @@ export class ChatSessionsService extends ServiceBase
     {
         const commands = this.Provider.getRequired(ProjectCommandsService.Key)
         new OpenSolutionHandler(commands, this.agent).Handle(req, reducer)
+    }
+
+    // The agent called contribute_graph: host a confirm card in the transcript; on Accept build the
+    // active solution's packages and contribute them to the named graph, then reply.
+    private handleContributeGraph(_sessionId: string, req: ContributeGraphRequest, reducer: TranscriptReducer): void
+    {
+        new ContributeGraphHandler(new ProviderContributeGraphPorts(this.Provider), this.agent).Handle(req, reducer)
+    }
+
+    // The agent called deploy_application: host a confirm card in the transcript; on Accept build the
+    // application remotely and deploy it to the named environment, then reply.
+    private handleDeployApplication(_sessionId: string, req: DeployApplicationRequest, reducer: TranscriptReducer): void
+    {
+        const commands = this.Provider.getRequired(ProjectCommandsService.Key)
+        new DeployApplicationHandler(commands, new IpcEnvironmentPublisher(), this.agent).Handle(req, reducer)
+    }
+
+    // The agent called run_test: host a confirm card in the transcript; on Accept build the application
+    // remotely and load it into the named environment's runtime, then reply with the served URL.
+    private handleRunTest(_sessionId: string, req: RunTestRequest, reducer: TranscriptReducer): void
+    {
+        const commands = this.Provider.getRequired(ProjectCommandsService.Key)
+        new RunTestHandler(commands, new IpcEnvironmentRunTester(), this.agent).Handle(req, reducer)
     }
 
     // The agent called propose_model_patch: host a preview card in the transcript and,

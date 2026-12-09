@@ -37,6 +37,16 @@ export enum AgentChannel
     CreateSolutionResult = 'agent:create-solution-result',
     // renderer→main: the open_solution card's outcome (unblocks the tool).
     OpenSolutionResult = 'agent:open-solution-result',
+    // renderer→main: the per-member outcome of a pending build_solution call (unblocks the tool).
+    BuildSolutionResult = 'agent:build-solution-result',
+    // renderer→main: the outcome of a pending runtime read (unblocks the tool).
+    RuntimeResult = 'agent:runtime-result',
+    // renderer→main: the contribute_graph card's outcome (unblocks the tool).
+    ContributeGraphResult = 'agent:contribute-graph-result',
+    // renderer→main: the deploy_application card's outcome (unblocks the tool).
+    DeployApplicationResult = 'agent:deploy-application-result',
+    // renderer→main: the run_test card's outcome (unblocks the tool).
+    RunTestResult = 'agent:run-test-result',
     // renderer→main: the user's verdict for a pending tool-approval card
     // (unblocks the approve_tool permission hook).
     AnswerToolApproval = 'agent:answer-tool-approval',
@@ -88,6 +98,21 @@ export enum AgentEventKind
     // The agent called open_solution: the renderer shows a confirm card and replies
     // via AgentChannel.OpenSolutionResult.
     OpenSolution = 'open-solution',
+    // The agent called build_solution: the renderer builds every member of the active
+    // solution and replies with the per-member outcomes via AgentChannel.BuildSolutionResult.
+    BuildSolution = 'build-solution',
+    // The agent called runtime: the renderer reads a deployed environment's graph (graphs / loaded /
+    // query) and replies via AgentChannel.RuntimeResult.
+    Runtime = 'runtime',
+    // The agent called contribute_graph: the renderer shows a confirm card and replies via
+    // AgentChannel.ContributeGraphResult.
+    ContributeGraph = 'contribute-graph',
+    // The agent called deploy_application: the renderer shows a confirm card and replies via
+    // AgentChannel.DeployApplicationResult.
+    DeployApplication = 'deploy-application',
+    // The agent called run_test: the renderer shows a confirm card and replies via
+    // AgentChannel.RunTestResult.
+    RunTest = 'run-test',
     // The CLI's permission hook (approve_tool) needs a verdict for a consequential
     // tool (e.g. Bash): render an approval card and block until the user answers
     // or the countdown auto-approves (see PlexusMcpServer + AnswerToolApproval).
@@ -227,6 +252,62 @@ export const OPEN_SOLUTION_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${OPEN_SOLU
 // open_solution payloads. `ref` is a local solution folder or a dev-environment ref; opening REPLACES the active solution.
 export interface OpenSolutionRequest { id: string; ref: string }
 export interface OpenSolutionResult { id: string; opened: boolean; cancelled?: boolean; error?: string }
+export const BUILD_SOLUTION_TOOL_NAME = 'build_solution'
+export const BUILD_SOLUTION_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${BUILD_SOLUTION_TOOL_NAME}`
+// build_solution payloads. `flavor` (optional) overrides each member's default build flavor; omitted
+// ⇒ every member builds its resolved default flavor.
+export interface BuildSolutionRequest { id: string; flavor?: string }
+// One member's build outcome. `status` is the engine build status ('succeeded'|'failed') or 'skipped'
+// when the member has no applicable build system / resolvable flavor; `problems` carries the build
+// diagnostics (and, for a skip, a single informational note).
+export interface BuildMemberOutcome
+{
+    name: string
+    ok: boolean
+    status: string
+    outputPath?: string
+    artifacts?: string[]
+    problems: { message: string; severity: string }[]
+}
+// The tool result: one outcome per member. `ok` is true only when every member is ok (built or
+// skipped); `error` marks a whole-solution failure (e.g. no active solution).
+export interface BuildSolutionResult { id: string; ok: boolean; members: BuildMemberOutcome[]; error?: string }
+export const RUNTIME_TOOL_NAME = 'runtime'
+export const RUNTIME_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${RUNTIME_TOOL_NAME}`
+// Which read the `runtime` tool runs against a deployed environment.
+export enum RuntimeMode { Graphs = 'graphs', Loaded = 'loaded', Query = 'query' }
+// runtime payloads. `environment` names the target; `source` (optional) picks its source; `cypher` is
+// the read-only query for mode query. Only the target's name + source and graph data cross — no credential.
+export interface RuntimeRequest { id: string; mode: RuntimeMode; environment: string; source?: string; cypher?: string }
+// The tool result. Exactly one of graphs / loaded / rows is set per mode (`loaded` is null when the
+// environment has no loaded graph); `error` marks a failed read (signed out, offline, bad Cypher).
+// `rows` is the FIRST page of the query only; `nextCursor` is present when more rows exist.
+export interface RuntimeResult
+{
+    id: string
+    graphs?: { name: string; packageCount?: number }[]
+    loaded?: { name: string; packages: { id: string; version: string }[] } | null
+    rows?: { columns: string[]; items: unknown[][]; truncated: boolean; nextCursor?: string }
+    error?: string
+}
+export const CONTRIBUTE_GRAPH_TOOL_NAME = 'contribute_graph'
+export const CONTRIBUTE_GRAPH_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${CONTRIBUTE_GRAPH_TOOL_NAME}`
+// contribute_graph payloads. Contributes the active solution's packages to graph `graphName` on
+// `environment` (optional `source`). Only the graph name, package count and outcome cross — no credential.
+export interface ContributeGraphRequest { id: string; graphName: string; environment: string; source?: string }
+export interface ContributeGraphResult { id: string; contributed: boolean; cancelled?: boolean; graphName?: string; packageCount?: number; error?: string }
+export const DEPLOY_APPLICATION_TOOL_NAME = 'deploy_application'
+export const DEPLOY_APPLICATION_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${DEPLOY_APPLICATION_TOOL_NAME}`
+export const RUN_TEST_TOOL_NAME = 'run_test'
+export const RUN_TEST_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${RUN_TEST_TOOL_NAME}`
+// deploy_application payloads. Deploys the running application `ref` to `environment` (optional `source`).
+// Only the status, app name/version, reason and outcome cross — no credential.
+export interface DeployApplicationRequest { id: string; ref: string; environment: string; source?: string }
+// run_test payloads. Builds `ref` and loads it into `environment`'s runtime for testing (optional `source`).
+// Only the status, app name/version, reason and the served appUrl cross — no token or session credential.
+export interface RunTestRequest { id: string; ref: string; environment: string; source?: string }
+export interface RunTestResult { id: string; ran: boolean; cancelled?: boolean; status?: string; appName?: string; appVersion?: string; appUrl?: string; reason?: string; error?: string }
+export interface DeployApplicationResult { id: string; deployed: boolean; cancelled?: boolean; status?: string; appName?: string; appVersion?: string; reason?: string; error?: string }
 // Origin scheme prefix of a dev-environment solution member's folder.
 export const DEV_ENVIRONMENT_ORIGIN_PREFIX = 'dev-environment://'
 // Which read the `solutions` tool runs.
@@ -377,6 +458,11 @@ export interface SolutionsEvent      { Kind: AgentEventKind.Solutions; Request: 
 export interface CloseSolutionEvent  { Kind: AgentEventKind.CloseSolution; Request: CloseSolutionRequest }
 export interface CreateSolutionEvent { Kind: AgentEventKind.CreateSolution; Request: CreateSolutionRequest }
 export interface OpenSolutionEvent    { Kind: AgentEventKind.OpenSolution; Request: OpenSolutionRequest }
+export interface BuildSolutionEvent  { Kind: AgentEventKind.BuildSolution; Request: BuildSolutionRequest }
+export interface RuntimeEvent        { Kind: AgentEventKind.Runtime; Request: RuntimeRequest }
+export interface ContributeGraphEvent { Kind: AgentEventKind.ContributeGraph; Request: ContributeGraphRequest }
+export interface RunTestEvent { Kind: AgentEventKind.RunTest; Request: RunTestRequest }
+export interface DeployApplicationEvent { Kind: AgentEventKind.DeployApplication; Request: DeployApplicationRequest }
 export interface ToolApprovalEvent   { Kind: AgentEventKind.ToolApproval; Request: ToolApprovalRequest }
 export interface ProposedModelPatchEvent { Kind: AgentEventKind.ProposedModelPatch; Request: ProposedModelPatchRequest }
 export interface TurnCompleteEvent   { Kind: AgentEventKind.TurnComplete }
@@ -398,6 +484,11 @@ export type AgentEvent =
     | CloseSolutionEvent
     | CreateSolutionEvent
     | OpenSolutionEvent
+    | BuildSolutionEvent
+    | RuntimeEvent
+    | ContributeGraphEvent
+    | DeployApplicationEvent
+    | RunTestEvent
     | ToolApprovalEvent
     | ProposedModelPatchEvent
     | TurnCompleteEvent
@@ -455,6 +546,16 @@ export interface IAgentApi
     createSolutionResult(result: CreateSolutionResult): Promise<void>;
     // The renderer's outcome for a pending open_solution call.
     openSolutionResult(result: OpenSolutionResult): Promise<void>;
+    // The renderer's per-member outcome for a pending build_solution call.
+    buildSolutionResult(result: BuildSolutionResult): Promise<void>;
+    // The renderer's outcome for a pending runtime call.
+    runtimeResult(result: RuntimeResult): Promise<void>;
+    // The renderer's card outcome for a pending contribute_graph call.
+    contributeGraphResult(result: ContributeGraphResult): Promise<void>;
+    // The renderer's card outcome for a pending deploy_application call.
+    deployApplicationResult(result: DeployApplicationResult): Promise<void>;
+    // The renderer's card outcome for a pending run_test call.
+    runTestResult(result: RunTestResult): Promise<void>;
     // Reply to a pending tool-approval card; unblocks the approve_tool hook.
     answerToolApproval(answer: ToolApprovalAnswer): Promise<void>;
     // Read the persistent approval rules for a project (settings surface).

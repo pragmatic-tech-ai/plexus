@@ -77,8 +77,13 @@ const agent: IAgentApi = {
   modelQueryResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.ModelQueryResult, result),
   solutionsResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.SolutionsResult, result),
   closeSolutionResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.CloseSolutionResult, result),
+  runtimeResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.RuntimeResult, result),
+  buildSolutionResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.BuildSolutionResult, result),
   createSolutionResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.CreateSolutionResult, result),
   openSolutionResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.OpenSolutionResult, result),
+  contributeGraphResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.ContributeGraphResult, result),
+  deployApplicationResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.DeployApplicationResult, result),
+  runTestResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.RunTestResult, result),
   answerToolApproval: (answer): Promise<void> => ipcRenderer.invoke(AgentChannel.AnswerToolApproval, answer),
   resolveModelPatch: (answer): Promise<void> => ipcRenderer.invoke(ModelPatchChannel.Resolve, answer),
   listApprovalRules: (projectKey): Promise<ApprovalRule[]> => ipcRenderer.invoke(AgentChannel.ListApprovalRules, projectKey),
@@ -246,6 +251,7 @@ const environments: IEnvironmentsBridge = {
   Contents: (target: TargetRef) => RelayBridge.Call(EnvironmentsChannel.Contents, target),
   Cypher: (target: TargetRef, cypher: string, params?, page?) =>
     RelayBridge.Call(EnvironmentsChannel.Cypher, target, cypher, params, page),
+  LoadedGraph: (target: TargetRef) => RelayBridge.Call(EnvironmentsChannel.LoadedGraph, target),
 }
 
 // Account bridge: sign in by email through the system browser. Every call resolves to the main

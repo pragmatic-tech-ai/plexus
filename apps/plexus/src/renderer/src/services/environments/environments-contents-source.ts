@@ -1,5 +1,5 @@
 import { ServiceKey } from '@pragmatic-tech-ai/mural/runtime'
-import type { CypherQueryPageDto, PageParams } from '@pragmatic-tech-ai/pragmatic-protocol'
+import type { CypherQueryPageDto, GraphLoadedDto, PageParams } from '@pragmatic-tech-ai/pragmatic-protocol'
 import { RelayWire, type TargetRef } from '@pragmatic-tech-ai/plexus-core/shared/account-api.js'
 import type { EnvironmentContents, EnvironmentCypherParams, IEnvironmentsApi, IEnvironmentsBridge } from '../../../../shared/environment-contents-api.js'
 
@@ -37,6 +37,11 @@ export class EnvironmentsContentsSource implements IEnvironmentsApi
     public async Cypher(target: TargetRef, cypher: string, params?: EnvironmentCypherParams, page?: PageParams): Promise<CypherQueryPageDto>
     {
         return RelayWire.Unwrap(await this.api.Cypher({ Name: target.Name, Source: target.Source }, cypher, params, page))
+    }
+
+    public async LoadedGraph(target: TargetRef): Promise<GraphLoadedDto | null>
+    {
+        return RelayWire.Unwrap(await this.api.LoadedGraph({ Name: target.Name, Source: target.Source }))
     }
 }
 

@@ -21,8 +21,12 @@ import { OpenProjectDialogModel, type OpenProjectResult } from '../../../project
 import { FileSystemService, StorageService } from '../../storage/index.js'
 import { DevEnvironmentLocation } from '../../storage/dev-environment-location.js'
 import { SolutionServices } from '../../solution-seams/index.js'
-import { SolutionManagerService } from '@pragmatic-tech-ai/todl'
+import { SolutionManagerService, type SolutionMember } from '@pragmatic-tech-ai/todl'
 import type { AccountTargets, TargetRef } from '../../../../shared/account-api.js'
+import type { IContentMutations } from './content-mutations.js'
+import { SolutionWorkspaceService } from './solution-workspace-service.js'
+import { PublishToEnvironmentContributor } from './publish-to-environment-contributor.js'
+import { SilentTaskProgress } from './build-progress-reporter.js'
 import { AccountServiceKey } from '../../account/account-service.js'
 import { EnvSolutionListerKey } from '../../env-solutions/index.js'
 import { DevStorageSessionKeys } from '../../storage/dev-storage-session-key.js'
@@ -45,6 +49,15 @@ export interface OpenSolutionOutcome
     error?: string;
 }
 
+// The result of BuildRemoteFor: the remote build's output dir, or the failure sentence when the
+// member could not be resolved / had no build seam / the build failed (a data shape the Task 6/7
+// deploy + run cards report back). Non-interactive — BuildRemoteFor never throws to its caller.
+export interface BuildRemoteOutcome
+{
+    outputDir?: string;
+    error?: string;
+}
+
 export class ProjectCommandsService extends ServiceBase
 {
     public static readonly Key = new ServiceKey<ProjectCommandsService>('ProjectCommandsService')
@@ -64,6 +77,9 @@ export class ProjectCommandsService extends ServiceBase
     private static readonly WindowsSeparator = '\\'
     private static readonly InvalidDevRefMessage = 'That is not a valid dev-environment reference.'
     private static readonly UnknownEnvironmentMessage = 'No environment with that name is available for this account.'
+    private static readonly NoBuildServiceMessage = 'No build service is available for this solution.'
+    private static readonly UnknownMemberMessage = 'No project with that reference is in the active solution.'
+    private static readonly UnresolvedMemberMessage = 'That project is not open (it has no storage to build).'
 
     private readonly _openProjectCommand: ICommand
     private readonly _newProjectCommand: ICommand
@@ -98,6 +114,7 @@ export class ProjectCommandsService extends ServiceBase
     private get fs(): FileSystemService { return this.Provider.getRequired(FileSystemService.Key) }
     private get storageRegistry(): StorageService { return this.Provider.getRequired(SolutionServices.Key).Storage }
     private get recents(): RecentProjectsService { return this.Provider.getRequired(RecentProjectsService.Key) }
+    private get mutations(): IContentMutations { return this.Provider.getRequired(SolutionWorkspaceService.Key) }
 
     // Created lazily: the solution engine seams ProjectLifecycle needs are registered after
     // this service's ctor runs at mount. Recents and the open-projects session (persisted via
@@ -195,6 +212,43 @@ export class ProjectCommandsService extends ServiceBase
         const match = develop.find((t) => t.Name === environmentName)
         if (match === undefined) throw new Error(ProjectCommandsService.UnknownEnvironmentMessage)
         return { Name: match.Name, Source: match.Source }
+    }
+
+    // Build the remote flavor of the active solution's member identified by `ref` (its manifest
+    // path, SolutionMember.Ref.path) into that member's build-remote dir, non-interactively, and
+    // return the output dir. This is the non-interactive sibling of the Publish / Run-Test
+    // contributors' interactive build: it ensures the member's generated content is present (as
+    // they do) and then runs the SAME shared build body (PublishToEnvironmentContributor.BuildRemote)
+    // the contributors run — same html-bundle-remote flavor, same build-remote output root — so the
+    // output lands exactly where the deploy gate expects it, only with the progress reporting
+    // silenced (no task row). The Task 6/7 deploy + run cards call this. A missing member / absent
+    // build seam / build failure is caught and returned as its sentence, never thrown to the caller.
+    public async BuildRemoteFor(ref: string): Promise<BuildRemoteOutcome>
+    {
+        try
+        {
+            const build = this.Provider.getRequired(SolutionServices.Key).Build
+            if (build === undefined) return { error: ProjectCommandsService.NoBuildServiceMessage }
+            const member = this.MemberByRef(ref)
+            if (member === undefined) return { error: ProjectCommandsService.UnknownMemberMessage }
+            const storage = member.Storage
+            if (storage === undefined) return { error: ProjectCommandsService.UnresolvedMemberMessage }
+            await this.mutations.EnsureMemberGenerated(member)
+            const outputDir = await PublishToEnvironmentContributor.BuildRemote(build, storage, new SilentTaskProgress())
+            return { outputDir }
+        }
+        catch (e)
+        {
+            return { error: e instanceof Error ? e.message : String(e) }
+        }
+    }
+
+    // Resolve a member of the active solution by its ref (manifest path). Undefined when no
+    // solution is open or no member carries that path.
+    private MemberByRef(ref: string): SolutionMember | undefined
+    {
+        const solution = this.Provider.getRequired(SolutionManagerService.Key).ActiveSolution
+        return solution?.Members.ToArray().find((m) => m.Ref.path === ref)
     }
 
     // Open Project: present the recents-or-Browse dialog; open whatever folder it resolves to.
