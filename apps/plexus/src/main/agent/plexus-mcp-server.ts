@@ -121,13 +121,11 @@ export class PlexusMcpServer
     private seq = 0
     private static readonly FilesNoWindow = 'No Plexus window is available to access files.'
     private static readonly FilesTimeout = 'Timed out waiting for the Plexus UI to complete the file operation.'
-    private static readonly FilesClosed = 'Server closed.'
     private static readonly ModelNoWindow = 'No Plexus window is available to query the model.'
     private static readonly ModelTimeout = 'Timed out waiting for the Plexus UI to answer the model query.'
-    private static readonly ModelClosed = 'Server closed.'
     private static readonly SolutionsNoWindow = 'No Plexus window is available to query solutions.'
     private static readonly SolutionsTimeout = 'Timed out waiting for the Plexus UI to answer the solutions query.'
-    private static readonly SolutionsClosed = 'Server closed.'
+    private static readonly ServerClosed = 'Server closed.'
     private static readonly DenyBehavior = 'deny'
 
     // One transport per MCP session (the CLI initialises once, then reuses it).
@@ -451,12 +449,12 @@ export class PlexusMcpServer
     {
         // Unblock any in-flight tool call so the CLI doesn't hang on a dead session.
         for (const [id, done] of [...this.pendingAnswers]) { this.pendingAnswers.delete(id); done({}) }
-        for (const [id, done] of [...this.pendingRefresh]) { this.pendingRefresh.delete(id); done({ id, projects: [], error: 'Server closed.' }) }
-        for (const [id, done] of [...this.pendingCreate]) { this.pendingCreate.delete(id); done({ id, created: false, error: 'Server closed.' }) }
-        for (const [id, done] of [...this.pendingProblems]) { this.pendingProblems.delete(id); done({ id, problems: [], errorCount: 0, warningCount: 0, total: 0, truncated: false, error: 'Server closed.' }) }
-        for (const [id, done] of [...this.pendingFiles]) { this.pendingFiles.delete(id); done({ id, error: PlexusMcpServer.FilesClosed }) }
-        for (const [id, done] of [...this.pendingModelQuery]) { this.pendingModelQuery.delete(id); done({ id, error: PlexusMcpServer.ModelClosed }) }
-        for (const [id, done] of [...this.pendingSolutions]) { this.pendingSolutions.delete(id); done({ id, error: PlexusMcpServer.SolutionsClosed }) }
+        for (const [id, done] of [...this.pendingRefresh]) { this.pendingRefresh.delete(id); done({ id, projects: [], error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingCreate]) { this.pendingCreate.delete(id); done({ id, created: false, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingProblems]) { this.pendingProblems.delete(id); done({ id, problems: [], errorCount: 0, warningCount: 0, total: 0, truncated: false, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingFiles]) { this.pendingFiles.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingModelQuery]) { this.pendingModelQuery.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingSolutions]) { this.pendingSolutions.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingApprovals]) { this.pendingApprovals.delete(id); done(ToolApprovalDecision.AllowOnce) }
         for (const [id, done] of [...this.pendingModelPatches]) { this.pendingModelPatches.delete(id); done({ id, decision: ModelPatchDecision.Reject }) }
         for (const transport of this.transports.values()) await transport.close()

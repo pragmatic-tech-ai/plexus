@@ -69,7 +69,7 @@ export enum AgentEventKind
     Files          = 'files',
     // The agent called model: the renderer answers from the architecture model and
     // replies via AgentChannel.ModelQueryResult.
-    ModelQuery     = 'modelQuery',
+    ModelQuery     = 'model-query',
     // The agent called solutions: the renderer answers from the open solution and
     // replies via AgentChannel.SolutionsResult.
     Solutions      = 'solutions',

@@ -73,8 +73,9 @@ describe('propose_model_patch on a non-local storage member', () => {
         expect(result.problems).toEqual([])
         expect(result.outcome).toBe(ApplyOutcome.Applied)
         const written = await h.Storage.ReadText(RemoteOriginHarness.ModelFile)
-        expect(written).toContain('api')
+        // The created entity is declared with its concept and the field value set on it.
+        expect(written).toMatch(/Component\s+api\s*\{[^}]*Public API[^}]*\}/)
         expect(written).toContain(RemoteOriginHarness.Value)
-        expect(written).toContain('web')
+        expect(written).toMatch(/Component\s+web\s*\{/)
     })
 })

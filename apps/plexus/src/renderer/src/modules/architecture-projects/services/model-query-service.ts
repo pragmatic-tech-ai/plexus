@@ -8,6 +8,7 @@ import {
     AgentEventKind, ModelQueryMode,
     type IAgentApi, type ModelEntityDetail, type ModelEntitySummary, type ModelQueryRequest, type ModelQueryResult,
 } from '../../../../../shared/agent-api.js'
+import { ProjectType } from '../../../../../shared/skill-api.js'
 import { ActiveSolutionMembers } from '../../../services/solution/active-solution-members.js'
 import { ArchitectureModelService } from './architecture-model-service.js'
 import type { ArchModel } from './arch-model.js'
@@ -16,7 +17,7 @@ export class ModelQueryService extends ServiceBase
 {
     public static readonly Key = new ServiceKey<ModelQueryService>('ModelQueryService')
 
-    public static readonly MaxModelEntities = 500
+    private static readonly MaxModelEntities = 500
 
     private static readonly NoBridge =
         'ModelQueryService: window.api.agent is unavailable — the Electron preload bridge did not load.'
@@ -25,7 +26,7 @@ export class ModelQueryService extends ServiceBase
     private static readonly MissingEntityId = 'This mode requires `entityId`.'
     private static readonly UnknownEntity = 'Unknown entity: no entity with the given entityId exists in this model.'
     private static readonly UnknownMode = 'Unknown model mode.'
-    private static readonly ArchitectureType = 'architecture'
+    private static readonly ModelUnavailable = 'The architecture model for the ref is unavailable: it failed to load.'
 
     private readonly agent: IAgentApi
     private readonly unsubscribe: () => void
@@ -62,9 +63,9 @@ export class ModelQueryService extends ServiceBase
     {
         const member = ActiveSolutionMembers.From(this.Provider).ResolveByPath(req.ref)
         if (member === undefined) return { id: req.id, error: ModelQueryService.NotOpen }
-        if (member.Project.Type !== ModelQueryService.ArchitectureType) return { id: req.id, error: ModelQueryService.NotArchitecture }
+        if (member.Project.Type !== ProjectType.Architecture) return { id: req.id, error: ModelQueryService.NotArchitecture }
         const model = await this.Provider.getRequired(ArchitectureModelService.Key).modelFor(member)
-        if (model === undefined) return { id: req.id, error: ModelQueryService.NotArchitecture }
+        if (model === undefined) return { id: req.id, error: ModelQueryService.ModelUnavailable }
         if (req.mode === ModelQueryMode.Entities) return ModelQueryService.ListEntities(req.id, model)
         if (req.entityId === undefined || req.entityId === '') return { id: req.id, error: ModelQueryService.MissingEntityId }
         if (model.repository().entity(req.entityId) === undefined) return { id: req.id, error: ModelQueryService.UnknownEntity }

@@ -134,17 +134,15 @@ export async function registerAgentHandlers(): Promise<void>
     ipcMain.handle(AgentChannel.GetProblemsResult, (_e, result: GetProblemsResult): void => {
         mcpServer.resolveProblems(result)
     })
-    // The renderer's storage outcome → unblock the files tool call.
     // The renderer's model-query outcome → unblock the model tool call.
-    ipcMain.handle(AgentChannel.ModelQueryResult, (_e, result: ModelQueryResult): void =>
-    {
+    ipcMain.handle(AgentChannel.ModelQueryResult, (_e, result: ModelQueryResult): void => {
         mcpServer.resolveModelQuery(result)
     })
     // The renderer's solutions outcome → unblock the solutions tool call.
-    ipcMain.handle(AgentChannel.SolutionsResult, (_e, result: SolutionsResult): void =>
-    {
+    ipcMain.handle(AgentChannel.SolutionsResult, (_e, result: SolutionsResult): void => {
         mcpServer.resolveSolutions(result)
     })
+    // The renderer's storage outcome → unblock the files tool call.
     ipcMain.handle(AgentChannel.FilesResult, (_e, result: FilesResult): void => {
         mcpServer.resolveFiles(result)
     })

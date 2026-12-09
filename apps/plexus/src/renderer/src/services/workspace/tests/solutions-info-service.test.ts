@@ -13,6 +13,11 @@ import {
 class FakeRepository
 {
     public constructor(private readonly concepts: string[] = ['Component', 'Service']) {}
+    public resolve(id: string): { namespace: string } | undefined
+    {
+        const dot = id.lastIndexOf('.')
+        return dot < 0 ? undefined : { namespace: id.slice(0, dot) }
+    }
     public nodesOfMetaKind(kind: MetaKind): string[] { return kind === MetaKind.Concept ? this.concepts : [] }
     public effectiveSchema(concept: string): unknown
     {
@@ -88,7 +93,7 @@ describe('SolutionsInfoService', () => {
 
     test('active returns the active solution summary', async () => {
         const r = await new SolutionsHarness().Ask({ mode: SolutionsMode.Active })
-        expect(r.active).toEqual({ name: 'fake-solution', folder: '', origin: 'local' })
+        expect(r.active).toEqual({ name: 'fake-solution', folder: '/p/a', origin: 'local' })
     })
 
     test('active is null when no solution is active', async () => {
@@ -140,6 +145,15 @@ describe('SolutionsInfoService', () => {
         const r = await new SolutionsHarness('architecture', ids).Ask({ mode: SolutionsMode.Metamodel, ref: '/p/a' })
         expect(r.metamodel).toHaveLength(500)
         expect(r.truncated).toBe(true)
+    })
+
+    test('metamodel orders meta-model concepts ahead of prelude so the cap never drops them', async () => {
+        const prelude = Array.from({ length: 600 }, (_, i) => `todl.P${i}`)
+        const own = ['arch.Component', 'arch.Service']
+        const r = await new SolutionsHarness('architecture', [...prelude, ...own]).Ask({ mode: SolutionsMode.Metamodel, ref: '/p/a' })
+        expect(r.metamodel).toHaveLength(500)
+        expect(r.truncated).toBe(true)
+        expect(r.metamodel!.slice(0, 2).map((c) => c.id)).toEqual(own)
     })
 
     test('describe on an unresolvable ref replies with an error', async () => {

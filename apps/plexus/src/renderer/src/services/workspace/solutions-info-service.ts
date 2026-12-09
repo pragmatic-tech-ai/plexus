@@ -6,7 +6,7 @@
 // call in main. The environment modes (environments/list) are stateless relay calls made through
 // the account and env-solutions bridges.
 import { ServiceBase, ServiceKey, type IServiceProvider } from '@pragmatic-tech-ai/mural/runtime'
-import { MetaKind, parseManifest, PROJECT_MANIFEST_FILENAME, type ConceptSchema, type Repository } from '@pragmatic-tech-ai/todl'
+import { MetaKind, parseManifest, PROJECT_MANIFEST_FILENAME, type ConceptSchema, type NodeId, type Repository } from '@pragmatic-tech-ai/todl'
 import {
     AccountWire, RelayWire, TargetIdentity, TargetSource,
     type AccountTargets, type EnvironmentTarget, type IAccountBridge, type TargetRef,
@@ -18,13 +18,14 @@ import {
     type IAgentApi, type MetamodelConcept, type OpenSolutionSummary, type SolutionDescribe, type SolutionsRequest, type SolutionsResult,
 } from '../../../../shared/agent-api.js'
 import { ActiveSolutionMembers, type IResolvedProject } from '../solution/active-solution-members.js'
+import { ProjectType } from '../../../../shared/skill-api.js'
 import { ArchitectureModelService } from '../../modules/architecture-projects/services/architecture-model-service.js'
 
 export class SolutionsInfoService extends ServiceBase
 {
     public static readonly Key = new ServiceKey<SolutionsInfoService>('SolutionsInfoService')
 
-    public static readonly MaxMetamodelConcepts = 500
+    private static readonly MaxMetamodelConcepts = 500
 
     private static readonly NoBridge =
         'SolutionsInfoService: window.api.agent is unavailable — the Electron preload bridge did not load.'
@@ -38,7 +39,11 @@ export class SolutionsInfoService extends ServiceBase
     // The source assumed for `list` when `source` is omitted and the environment is not among the develop targets.
     private static readonly DefaultSource = TargetSource.Console
     private static readonly UnknownMode = 'Unknown solutions mode.'
-    private static readonly ArchitectureType = 'architecture'
+    private static readonly PreludeNamespace = 'todl'
+    private static readonly PreludeNamespacePrefix = 'todl.'
+    private static readonly ModelUnavailable = 'The architecture model for the ref is unavailable: it failed to load.'
+    private static readonly AccountBridgeKey = 'account'
+    private static readonly EnvSolutionsBridgeKey = 'envSolutions'
     private static readonly RefSeparator = '@'
     private static readonly OriginLocal = 'local'
     private static readonly OriginDevEnvironment = 'dev-environment'
@@ -83,7 +88,8 @@ export class SolutionsInfoService extends ServiceBase
             {
                 const solution = members.Active()
                 if (solution === undefined) return { id: req.id, active: null }
-                const folder = solution.Storage?.Root ?? ''
+                // Solution-level Storage may be absent: fall back to the first resolved member's folder (authoritative, as open/describe).
+                const folder = solution.Storage?.Root ?? members.Resolved()[0]?.Folder ?? ''
                 return { id: req.id, active: { name: solution.Name, folder, origin: SolutionsInfoService.OriginOf(folder) } }
             }
             case SolutionsMode.Open:
@@ -156,21 +162,29 @@ export class SolutionsInfoService extends ServiceBase
         }
     }
 
+    // Cites the account-api documented equivalence: Develop defaults to Contribute. `??` falls back only
+    // when Develop is undefined (a console that does not list it yet), never for an empty array (intended).
     private static DevelopOf(targets: AccountTargets): EnvironmentTarget[]
     {
         return targets.Develop ?? targets.Contribute
     }
 
+    // Reads one named bridge off the Electron preload's `window.api`.
+    private static BridgeOf<T>(key: string): T | undefined
+    {
+        return (globalThis as unknown as { api?: Record<string, T | undefined> }).api?.[key]
+    }
+
     private AccountBridge(): IAccountBridge
     {
-        const bridge = (globalThis as unknown as { api?: { account?: IAccountBridge } }).api?.account
+        const bridge = SolutionsInfoService.BridgeOf<IAccountBridge>(SolutionsInfoService.AccountBridgeKey)
         if (bridge === undefined) throw new Error(SolutionsInfoService.NoAccountBridge)
         return bridge
     }
 
     private EnvSolutionsBridge(): IEnvSolutionsBridge
     {
-        const bridge = (globalThis as unknown as { api?: { envSolutions?: IEnvSolutionsBridge } }).api?.envSolutions
+        const bridge = SolutionsInfoService.BridgeOf<IEnvSolutionsBridge>(SolutionsInfoService.EnvSolutionsBridgeKey)
         if (bridge === undefined) throw new Error(SolutionsInfoService.NoEnvSolutionsBridge)
         return bridge
     }
@@ -217,14 +231,26 @@ export class SolutionsInfoService extends ServiceBase
 
     private async MetamodelOf(id: string, member: IResolvedProject): Promise<SolutionsResult>
     {
-        if (member.Project.Type !== SolutionsInfoService.ArchitectureType) return { id, error: SolutionsInfoService.NotArchitecture }
+        if (member.Project.Type !== ProjectType.Architecture) return { id, error: SolutionsInfoService.NotArchitecture }
         const model = await this.Provider.getRequired(ArchitectureModelService.Key).modelFor(member)
-        if (model === undefined) return { id, error: SolutionsInfoService.NotArchitecture }
+        if (model === undefined) return { id, error: SolutionsInfoService.ModelUnavailable }
         const repo: Repository = model.repository()
-        const all = repo.nodesOfMetaKind(MetaKind.Concept)
+        // Order the meta-model's own (and imported-library) concepts ahead of the built-in prelude ones
+        // (namespace `todl` / `todl.*`, e.g. todl.Element), so the cap never hides the useful concepts.
+        const concepts = repo.nodesOfMetaKind(MetaKind.Concept)
+        const all = [
+            ...concepts.filter((c) => !SolutionsInfoService.IsPrelude(repo, c)),
+            ...concepts.filter((c) => SolutionsInfoService.IsPrelude(repo, c)),
+        ]
         const capped = all.slice(0, SolutionsInfoService.MaxMetamodelConcepts)
         const metamodel = capped.map((c) => SolutionsInfoService.ConceptOf(c, repo.effectiveSchema(c)))
         return all.length > capped.length ? { id, metamodel, truncated: true } : { id, metamodel }
+    }
+
+    private static IsPrelude(repo: Repository, concept: string): boolean
+    {
+        const ns = repo.resolve(concept as NodeId)?.namespace
+        return ns !== undefined && ns !== null && (ns === SolutionsInfoService.PreludeNamespace || ns.startsWith(SolutionsInfoService.PreludeNamespacePrefix))
     }
 
     private static ConceptOf(id: string, schema: ConceptSchema): MetamodelConcept
