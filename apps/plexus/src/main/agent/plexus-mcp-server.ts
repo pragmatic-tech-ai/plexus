@@ -37,6 +37,7 @@ import {
     CREATE_SOLUTION_TOOL_NAME,
     OPEN_SOLUTION_TOOL_NAME,
     CONTRIBUTE_GRAPH_TOOL_NAME,
+    DEPLOY_APPLICATION_TOOL_NAME,
     BUILD_SOLUTION_TOOL_NAME,
     RUNTIME_TOOL_NAME,
     RuntimeMode,
@@ -65,6 +66,8 @@ import {
     type CreateSolutionResult,
     type ContributeGraphRequest,
     type ContributeGraphResult,
+    type DeployApplicationRequest,
+    type DeployApplicationResult,
     type OpenSolutionRequest,
     type OpenSolutionResult,
     type BuildSolutionRequest,
@@ -122,6 +125,7 @@ export class PlexusMcpServer
     private readonly pendingCloseSolution = new Map<string, (result: CloseSolutionResult) => void>()
     private readonly pendingBuildSolution = new Map<string, (result: BuildSolutionResult) => void>()
     private readonly pendingContributeGraph = new Map<string, (result: ContributeGraphResult) => void>()
+    private readonly pendingDeployApplication = new Map<string, (result: DeployApplicationResult) => void>()
     private readonly pendingRuntime = new Map<string, (result: RuntimeResult) => void>()
     private readonly pendingSolutions = new Map<string, (result: SolutionsResult) => void>()
     // Pending tool-approval requests, keyed by minted id → a resolver that takes the
@@ -158,6 +162,7 @@ export class PlexusMcpServer
     private static readonly SolutionsTimeout = 'Timed out waiting for the Plexus UI to answer the solutions query.'
     private static readonly CreateSolutionNoWindow = 'No Plexus window is available to create a solution.'
     private static readonly ContributeGraphNoWindow = 'No Plexus window is available to contribute a graph.'
+    private static readonly DeployApplicationNoWindow = 'No Plexus window is available to deploy an application.'
     private static readonly OpenSolutionNoWindow = 'No Plexus window is available to open a solution.'
     private static readonly ServerClosed = 'Server closed.'
     private static readonly DenyBehavior = 'deny'
@@ -530,6 +535,29 @@ export class PlexusMcpServer
         })
     }
 
+    // Deliver the renderer's card outcome to a blocked deploy_application call; no-op if stale.
+    public resolveDeployApplication(result: DeployApplicationResult): void
+    {
+        const done = this.pendingDeployApplication.get(result.id)
+        if (done === undefined) return
+        this.pendingDeployApplication.delete(result.id)
+        done(result)
+    }
+
+    // The `deploy_application` tool: a card-gated action. Emit a DeployApplication request and await the
+    // user's decision. No timeout — a human reviews the card. No sink → resolve cancelled.
+    public requestDeployApplication(sessionId: string, req: Omit<DeployApplicationRequest, 'id'>): Promise<DeployApplicationResult>
+    {
+        const id = `da${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, deployed: false, cancelled: true, error: PlexusMcpServer.DeployApplicationNoWindow })
+        return new Promise<DeployApplicationResult>((resolve) =>
+        {
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingDeployApplication.set(id, resolve)
+            this.emit(sessionId, { Kind: AgentEventKind.DeployApplication, Request: { ...req, id } })
+        })
+    }
+
     // The read-only `solutions` tool: no approval. Emit a Solutions request and await the
     // renderer's answer, guarded by timeoutMs.
     public requestSolutions(sessionId: string, req: Omit<SolutionsRequest, 'id'>): Promise<SolutionsResult>
@@ -650,6 +678,7 @@ export class PlexusMcpServer
         for (const [id, done] of [...this.pendingCreateSolution]) { this.pendingCreateSolution.delete(id); done({ id, created: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingOpenSolution]) { this.pendingOpenSolution.delete(id); done({ id, opened: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingContributeGraph]) { this.pendingContributeGraph.delete(id); done({ id, contributed: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingDeployApplication]) { this.pendingDeployApplication.delete(id); done({ id, deployed: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingSolutions]) { this.pendingSolutions.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingApprovals]) { this.pendingApprovals.delete(id); done(ToolApprovalDecision.AllowOnce) }
         for (const [id, done] of [...this.pendingModelPatches]) { this.pendingModelPatches.delete(id); done({ id, decision: ModelPatchDecision.Reject }) }
@@ -937,6 +966,23 @@ export class PlexusMcpServer
             async (args) =>
             {
                 const result = await this.requestContributeGraph(sessionId, args)
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            DEPLOY_APPLICATION_TOOL_NAME,
+            {
+                title: 'Deploy an application to an environment',
+                description:
+                    'Deploys the running application `ref` (a project in the active solution) to `environment` (optional `source`) '
+                    + 'after the user confirms a card. Builds the application first. '
+                    + 'Returns { deployed, status, appName, appVersion, reason }, or a cancelled/error result.',
+                inputSchema: { ref: z.string(), environment: z.string(), source: z.string().optional() },
+            },
+            async (args) =>
+            {
+                const result = await this.requestDeployApplication(sessionId, args)
                 return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
             },
         )

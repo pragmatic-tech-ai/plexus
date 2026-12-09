@@ -43,6 +43,8 @@ export enum AgentChannel
     RuntimeResult = 'agent:runtime-result',
     // renderer→main: the contribute_graph card's outcome (unblocks the tool).
     ContributeGraphResult = 'agent:contribute-graph-result',
+    // renderer→main: the deploy_application card's outcome (unblocks the tool).
+    DeployApplicationResult = 'agent:deploy-application-result',
     // renderer→main: the user's verdict for a pending tool-approval card
     // (unblocks the approve_tool permission hook).
     AnswerToolApproval = 'agent:answer-tool-approval',
@@ -103,6 +105,9 @@ export enum AgentEventKind
     // The agent called contribute_graph: the renderer shows a confirm card and replies via
     // AgentChannel.ContributeGraphResult.
     ContributeGraph = 'contribute-graph',
+    // The agent called deploy_application: the renderer shows a confirm card and replies via
+    // AgentChannel.DeployApplicationResult.
+    DeployApplication = 'deploy-application',
     // The CLI's permission hook (approve_tool) needs a verdict for a consequential
     // tool (e.g. Bash): render an approval card and block until the user answers
     // or the countdown auto-approves (see PlexusMcpServer + AnswerToolApproval).
@@ -286,6 +291,12 @@ export const CONTRIBUTE_GRAPH_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${CONTRI
 // `environment` (optional `source`). Only the graph name, package count and outcome cross — no credential.
 export interface ContributeGraphRequest { id: string; graphName: string; environment: string; source?: string }
 export interface ContributeGraphResult { id: string; contributed: boolean; cancelled?: boolean; graphName?: string; packageCount?: number; error?: string }
+export const DEPLOY_APPLICATION_TOOL_NAME = 'deploy_application'
+export const DEPLOY_APPLICATION_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${DEPLOY_APPLICATION_TOOL_NAME}`
+// deploy_application payloads. Deploys the running application `ref` to `environment` (optional `source`).
+// Only the status, app name/version, reason and outcome cross — no credential.
+export interface DeployApplicationRequest { id: string; ref: string; environment: string; source?: string }
+export interface DeployApplicationResult { id: string; deployed: boolean; cancelled?: boolean; status?: string; appName?: string; appVersion?: string; reason?: string; error?: string }
 // Origin scheme prefix of a dev-environment solution member's folder.
 export const DEV_ENVIRONMENT_ORIGIN_PREFIX = 'dev-environment://'
 // Which read the `solutions` tool runs.
@@ -439,6 +450,7 @@ export interface OpenSolutionEvent    { Kind: AgentEventKind.OpenSolution; Reque
 export interface BuildSolutionEvent  { Kind: AgentEventKind.BuildSolution; Request: BuildSolutionRequest }
 export interface RuntimeEvent        { Kind: AgentEventKind.Runtime; Request: RuntimeRequest }
 export interface ContributeGraphEvent { Kind: AgentEventKind.ContributeGraph; Request: ContributeGraphRequest }
+export interface DeployApplicationEvent { Kind: AgentEventKind.DeployApplication; Request: DeployApplicationRequest }
 export interface ToolApprovalEvent   { Kind: AgentEventKind.ToolApproval; Request: ToolApprovalRequest }
 export interface ProposedModelPatchEvent { Kind: AgentEventKind.ProposedModelPatch; Request: ProposedModelPatchRequest }
 export interface TurnCompleteEvent   { Kind: AgentEventKind.TurnComplete }
@@ -463,6 +475,7 @@ export type AgentEvent =
     | BuildSolutionEvent
     | RuntimeEvent
     | ContributeGraphEvent
+    | DeployApplicationEvent
     | ToolApprovalEvent
     | ProposedModelPatchEvent
     | TurnCompleteEvent
@@ -526,6 +539,8 @@ export interface IAgentApi
     runtimeResult(result: RuntimeResult): Promise<void>;
     // The renderer's card outcome for a pending contribute_graph call.
     contributeGraphResult(result: ContributeGraphResult): Promise<void>;
+    // The renderer's card outcome for a pending deploy_application call.
+    deployApplicationResult(result: DeployApplicationResult): Promise<void>;
     // Reply to a pending tool-approval card; unblocks the approve_tool hook.
     answerToolApproval(answer: ToolApprovalAnswer): Promise<void>;
     // Read the persistent approval rules for a project (settings surface).
