@@ -1,4 +1,5 @@
 import type { TargetRef } from '@pragmatic-tech-ai/plexus-core/shared/account-api.js'
+import type { SolutionCreateResultDto } from '@pragmatic-tech-ai/pragmatic-protocol'
 import type { IEnvSolutionsApi } from '../../shared/env-solutions-api.js'
 import { RelayAction, RelayConnector, type IRelayConnector, type RelayClient } from '../account/relay-connector.js'
 
@@ -19,6 +20,22 @@ export class EnvSolutionsService implements IEnvSolutionsApi
         {
             return await RelayConnector.Call({ Environment: target.Name, Client: client }, async () =>
                 (await client.ListSolutions()).map(s => s.Name).sort((a, b) => a.localeCompare(b)))
+        }
+        finally
+        {
+            await EnvSolutionsService.Close(client)
+        }
+    }
+
+    // Relay CreateSolution is create-or-REPLACE (last-writer-wins: the server clears and re-seeds the
+    // solution root); confirmation, if any, is the caller's concern.
+    public async CreateSolution(target: TargetRef, name: string): Promise<SolutionCreateResultDto>
+    {
+        const client = await this.relay.Connect(target, RelayAction.Develop)
+        try
+        {
+            return await RelayConnector.Call({ Environment: target.Name, Client: client }, async () =>
+                client.CreateSolution({ Name: name }))
         }
         finally
         {

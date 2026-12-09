@@ -7,6 +7,7 @@ class FakeClient
 {
     public ListCalls = 0
     public Closed = 0
+    public Created: string[] = []
 
     constructor(private readonly names: string[], private readonly failure?: Error)
     {
@@ -17,6 +18,12 @@ class FakeClient
         this.ListCalls++
         if (this.failure !== undefined) throw this.failure
         return this.names.map((Name, i) => ({ Name, Id: `s${i}` }))
+    }
+
+    public async CreateSolution(params: { Name: string }): Promise<{ Name: string; Created: boolean }>
+    {
+        this.Created.push(params.Name)
+        return { Name: params.Name, Created: true }
     }
 
     public async DisposeAsync(): Promise<void>
@@ -56,6 +63,16 @@ describe('EnvSolutionsService', () =>
         await expect(new EnvSolutionsService(relay).ListSolutions(dev)).resolves.toEqual(['a', 'b'])
         expect(relay.Connects).toEqual([{ target: dev, action: RelayAction.Develop }])
         expect(client.ListCalls).toBe(1)
+        expect(client.Closed).toBe(1)
+    })
+
+    it('opens a develop relay, creates the solution once, returns the DTO, and closes', async () =>
+    {
+        const client = new FakeClient([])
+        const relay = new FakeRelay(client)
+        await expect(new EnvSolutionsService(relay).CreateSolution(dev, 'orders')).resolves.toEqual({ Name: 'orders', Created: true })
+        expect(relay.Connects).toEqual([{ target: dev, action: RelayAction.Develop }])
+        expect(client.Created).toEqual(['orders'])
         expect(client.Closed).toBe(1)
     })
 

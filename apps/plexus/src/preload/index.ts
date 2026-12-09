@@ -180,6 +180,7 @@ const graphContribute: IGraphContributeBridge = {
 }
 const envSolutions: IEnvSolutionsBridge = {
   ListSolutions: (target: TargetRef) => RelayBridge.Call(EnvSolutionsChannel.ListSolutions, target),
+  CreateSolution: (target: TargetRef, name: string) => RelayBridge.Call(EnvSolutionsChannel.CreateSolution, target, name),
 }
 const upload: IUploadBridge = {
   Upload: (target: TargetRef, solutionName: string, tree: UploadEntry[], contribution?: UploadContribution) =>
