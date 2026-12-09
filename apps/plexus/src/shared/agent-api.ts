@@ -121,6 +121,14 @@ export const CREATE_PROJECT_TOOL_NAME = 'create_project'
 export const CREATE_PROJECT_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${CREATE_PROJECT_TOOL_NAME}`
 export const GET_PROBLEMS_TOOL_NAME = 'get_problems'
 export const GET_PROBLEMS_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${GET_PROBLEMS_TOOL_NAME}`
+export const DIAGNOSTICS_TOOL_NAME = 'diagnostics'
+export const DIAGNOSTICS_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${DIAGNOSTICS_TOOL_NAME}`
+// Which local diagnostic the `diagnostics` tool runs.
+export enum DiagnosticsMode
+{
+    Refresh = 'refresh',
+    Problems = 'problems',
+}
 export const GET_SKILL_CONTEXT_TOOL_NAME = 'get_skill_context'
 export const GET_SKILL_CONTEXT_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${GET_SKILL_CONTEXT_TOOL_NAME}`
 // The headless CLI's permission hook, passed as --permission-prompt-tool. Unlike

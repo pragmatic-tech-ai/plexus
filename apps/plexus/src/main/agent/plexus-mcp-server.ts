@@ -31,6 +31,8 @@ import {
     APPROVE_TOOL_NAME,
     ASK_TOOL_NAME,
     CREATE_PROJECT_TOOL_NAME,
+    DIAGNOSTICS_TOOL_NAME,
+    DiagnosticsMode,
     GET_PROBLEMS_TOOL_NAME,
     GET_SKILL_CONTEXT_TOOL_NAME,
     MCP_SERVER_KEY,
@@ -265,6 +267,15 @@ export class PlexusMcpServer
     // Emit a GetProblems request and await the renderer's list. Guarded by the
     // same timeout as refresh (reading diagnostics is fast). No sink (probe /
     // headless) → resolve with an error so the round-trip still completes.
+    public requestDiagnostics(
+        sessionId: string, mode: DiagnosticsMode, path?: string, severity?: ProblemSeverity,
+    ): Promise<RefreshProjectResult | GetProblemsResult>
+    {
+        return mode === DiagnosticsMode.Refresh
+            ? this.requestRefresh(sessionId, path)
+            : this.requestProblems(sessionId, path, severity)
+    }
+
     public requestProblems(sessionId: string, path?: string, severity?: ProblemSeverity): Promise<GetProblemsResult>
     {
         const id = `p${(this.seq += 1)}`
@@ -420,6 +431,28 @@ export class PlexusMcpServer
             async ({ path, severity }) =>
             {
                 const result = await this.requestProblems(sessionId, path, severity)
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            DIAGNOSTICS_TOOL_NAME,
+            {
+                title: 'Refresh the project or read its problems',
+                description:
+                    'Local project diagnostics in one tool. mode "refresh" re-reads files from disk and '
+                    + 'revalidates (optionally scoped by `path`); mode "problems" reads the current '
+                    + 'validation errors/warnings without changing files (optionally scoped by `path` and '
+                    + 'filtered by minimum `severity`). Call refresh first if you just changed files.',
+                inputSchema: {
+                    mode: z.nativeEnum(DiagnosticsMode),
+                    path: z.string().optional(),
+                    severity: z.nativeEnum(ProblemSeverity).optional(),
+                },
+            },
+            async ({ mode, path, severity }) =>
+            {
+                const result = await this.requestDiagnostics(sessionId, mode, path, severity)
                 return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
             },
         )
