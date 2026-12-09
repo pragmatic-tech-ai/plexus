@@ -6,6 +6,8 @@ import { Solution, ProjectFactoryRegistryKey, ProjectNodeKind, SolutionMemberSta
 import { SolutionServices, type ISolutionServices } from '../../../solution-seams/index.js'
 import { LiveValidationKey, ProblemsDockKey } from '../../../../projects/index.js'
 import { OpenProjectsStore } from '../../../../projects/open-projects-store.js'
+import { SolutionOriginRegistry } from '../solution-origin-registry.js'
+import { TargetSource } from '../../../../../shared/account-api.js'
 import { SolutionWorkspaceService, MemberNewFileParticipantKey, type IMemberNewFileParticipant } from '../solution-workspace-service.js'
 
 // A tracked document: the factory returns one of these per open so a test can assert
@@ -75,6 +77,7 @@ interface HarnessOpts
     closeProject?: (m: SolutionMember) => void
     calls?: string[]
     versioned?: boolean
+    remote?: boolean
 }
 
 async function harness(opts: HarnessOpts = {})
@@ -132,6 +135,13 @@ async function harness(opts: HarnessOpts = {})
         services.Language = {
             ConsumerIdOf: async () => 'consumer-id',
             Invalidate: (id: string) => { calls.push(`invalidate:${id}`) },
+            SyncBuildState: async () => { calls.push('sync-build-state') },
+        }
+        if (opts.remote === true)
+        {
+            const registry = new SolutionOriginRegistry()
+            registry.Register(sol, { Source: TargetSource.Cloud, Name: 'dev1' } as never, 'S')
+            provider.registerInstance(SolutionOriginRegistry.Key, registry)
         }
         provider.registerInstance(LiveValidationKey, {
             ResyncProject: async (id: string) => { calls.push(`resync:${id}`) },
@@ -297,5 +307,13 @@ describe('SolutionWorkspaceService', () =>
         expect(calls[0]).toBe('invalidate:consumer-id')
         expect(calls.filter((c) => c.startsWith('resync:'))).toHaveLength(1)
         expect(calls.filter((c) => c === 'validation-refresh')).toHaveLength(1)
+    })
+
+    it('RefreshFolders on a REMOTE member skips the local refresh path and syncs build state instead', async () =>
+    {
+        const calls: string[] = []
+        const { service } = await harness({ calls, remote: true })
+        await service.RefreshFolders(['mem://p', 'mem://nope'])
+        expect(calls).toEqual(['sync-build-state'])
     })
 })

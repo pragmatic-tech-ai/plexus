@@ -74,6 +74,7 @@ import { BuildProgressReporter } from './build-progress-reporter.js'
 import type { IReferenceView } from './reference-view.js'
 import type { IConnectionView } from './connection-view.js'
 import { ConnectionsClientKey } from './connections-client.js'
+import { SolutionOriginRegistry } from './solution-origin-registry.js'
 import { SolutionReferenceView } from './solution-reference-view.js'
 import { ConnectionEditingService, type IConnectionHost } from './connection-editing-service.js'
 import { GlobalBagPersisterKey } from '../../bags/global-bag-persister.js'
@@ -97,6 +98,12 @@ import {
 // the architecture viewpoint picker was cancelled), after which the file is deleted.
 // An unregistered participant is treated as "keep". A later task migrates the
 // OpenProject-based INewFileParticipant (arch-new-board-participant) onto this seam.
+// The remote language service's build-state re-sync (absent on the integrated language service).
+interface IBuildStateSync
+{
+    SyncBuildState(): Promise<void>
+}
+
 export interface IMemberNewFileParticipant
 {
     OnCreated(member: SolutionMember, path: string): Promise<boolean>
@@ -580,7 +587,9 @@ export class SolutionWorkspaceService extends ServiceBase implements IContentMut
     // Awaitable folder-keyed refresh (file-watch rescan + the agent's refresh_project): for each
     // open member rooted at a folder, drop its cached bases (engine; also invalidates dependents,
     // raising StaleMembers), reconcile the language server's document set, and revalidate.
-    // Unknown folders are skipped. Resolves once validation has settled.
+    // Unknown folders are skipped. Resolves once validation has settled. For a solution opened from a
+    // dev environment the local base resolver is not authoritative, so the local path is skipped and the
+    // remote build state is re-synced instead (the environment re-pushes diagnostics on its own).
     public async RefreshFolders(folders: readonly string[]): Promise<void>
     {
         const validation = this.Provider.get(LiveValidationKey)
@@ -589,6 +598,11 @@ export class SolutionWorkspaceService extends ServiceBase implements IContentMut
             const member = this.MemberByFolder(folder)
             const storage = member?.Storage
             if (member === undefined || storage === undefined) continue
+            if (this.IsRemoteSolution())
+            {
+                await (this.resolver as Partial<IBuildStateSync>).SyncBuildState?.()
+                continue
+            }
             await this.projectOps.RefreshBases(member)
             await validation?.ResyncProject(storage.Root, storage)
             await validation?.RefreshBases(storage)
@@ -741,6 +755,13 @@ export class SolutionWorkspaceService extends ServiceBase implements IContentMut
         if (storage === undefined) return false
         const entries = await storage.List(SolutionWorkspaceService.ParentOf(path))
         return entries.find((e) => e.Name === SolutionWorkspaceService.BaseName(path))?.IsDirectory ?? false
+    }
+
+    // True when the active solution was opened from a dev environment (registered with the origin registry).
+    private IsRemoteSolution(): boolean
+    {
+        const solution = this.manager.ActiveSolution
+        return solution !== undefined && this.Provider.get(SolutionOriginRegistry.Key)?.Get(solution) !== undefined
     }
 
     private MemberByFolder(folder: string): SolutionMember | undefined
