@@ -12,6 +12,8 @@ export class EnvironmentTargetResolver
     private static readonly NoAccountBridge = 'The account bridge is unavailable — the Electron preload bridge did not load.'
     private static readonly AccountBridgeKey = 'account'
     // The source assumed when `source` is omitted and the environment is not among the develop targets.
+    // INTENTIONAL: an unknown environment falls back to Console, whereas plexus-core ProjectCommandsService.ResolveEnvironmentRef
+    // throws UnknownEnvironment; the difference is deliberate and aligning them is out of scope here.
     private static readonly DefaultSource = TargetSource.Console
 
     // Throws an Error carrying UnknownSource when `source` is given but not a known source.

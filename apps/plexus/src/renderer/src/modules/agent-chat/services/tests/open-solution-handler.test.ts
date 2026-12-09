@@ -54,6 +54,7 @@ describe('OpenSolutionHandler', () => {
         await f.Press('AcceptCommand')
         expect(f.opened).toEqual(['/p/acme'])
         expect(f.replies).toEqual([{ id: 'o1', opened: true }])
+        expect(f.card!.ResultText).toBe('Opened solution /p/acme')
         expect(f.released).toEqual(['o1'])
         expect(f.card!.IsDone).toBe(true)
     })

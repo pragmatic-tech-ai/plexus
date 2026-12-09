@@ -518,6 +518,8 @@ Application [ Theme = Pragmatic, Scheme = PragmaticDark ] {
         // Agent `solutions` tool: active/open/describe/metamodel reads over the open
         // solution. Eagerly resolved in main.js.
         SolutionsInfoService
+        // Agent `close_solution` tool: closes the active solution or a named member on request.
+        // Eagerly resolved in main.js.
         SolutionCloseService
         // External file-change watcher: watches open project roots and broadcasts
         // changes. Eagerly resolved in main.js so it listens from boot.

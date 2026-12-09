@@ -7,7 +7,7 @@ import type { EnvSolutionsService } from './env-solutions-service.js'
 // sentence reaches the renderer intact; the target must be { Name, Source } with a known source.
 export class EnvSolutionsIpc
 {
-    private static readonly BadArguments = 'The solution listing request was malformed.'
+    private static readonly BadArguments = 'The solution request was malformed.'
 
     public static Register(ipc: IpcMain, service: Pick<EnvSolutionsService, 'ListSolutions' | 'CreateSolution'>): void
     {

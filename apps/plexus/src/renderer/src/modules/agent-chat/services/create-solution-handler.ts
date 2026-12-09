@@ -24,7 +24,12 @@ export class CreateSolutionHandler
     private static readonly Separator = ' · '
     private static readonly NameLabel = 'Name: '
     private static readonly EnvironmentLabel = 'Environment: '
+    private static readonly SourceLabel = 'Source: '
     private static readonly TypeLabel = 'Type: '
+    private static readonly MetaModelsLabel = 'Meta-models: '
+    private static readonly LibrariesLabel = 'Libraries: '
+    private static readonly BindingVersionSeparator = '@'
+    private static readonly ListSeparator = ', '
     private static readonly LocationLabel = 'Location: '
     private static readonly CreatedRemote = 'Created solution '
     private static readonly CreatedLocal = 'Created project '
@@ -61,7 +66,8 @@ export class CreateSolutionHandler
     {
         if (decision === ConfirmActionDecision.Reject)
         {
-            void this.agent.createSolutionResult({ id: req.id, created: false, cancelled: true })
+            try { await this.agent.createSolutionResult({ id: req.id, created: false, cancelled: true }) }
+            catch { /* reply failure must not strand the card */ }
             card.ShowRejected()
             host.releasePending(req.id)
             return
@@ -75,8 +81,9 @@ export class CreateSolutionHandler
         {
             result = { id: req.id, created: false, error: e instanceof Error ? e.message : String(e) }
         }
-        // The card never hangs: reply, show the outcome and release on every Accept path.
-        try { void this.agent.createSolutionResult(result) } catch { /* reply failure must not strand the card */ }
+        // The card never hangs: reply (awaited, so a rejection is caught), show the outcome and release.
+        try { await this.agent.createSolutionResult(result) }
+        catch { /* reply failure must not strand the card */ }
         card.ShowResult(CreateSolutionHandler.SummaryOf(req, result, remote))
         host.releasePending(req.id)
     }
@@ -109,13 +116,24 @@ export class CreateSolutionHandler
     private static DetailOf(req: CreateSolutionRequest, remote: boolean): string
     {
         const parts = [CreateSolutionHandler.NameLabel + req.name]
-        if (remote) parts.push(CreateSolutionHandler.EnvironmentLabel + req.environment)
+        if (remote)
+        {
+            parts.push(CreateSolutionHandler.EnvironmentLabel + req.environment)
+            if (req.source !== undefined && req.source !== '') parts.push(CreateSolutionHandler.SourceLabel + req.source)
+        }
         else
         {
             if (req.type !== undefined) parts.push(CreateSolutionHandler.TypeLabel + req.type)
             if (req.location !== undefined) parts.push(CreateSolutionHandler.LocationLabel + req.location)
+            if (req.metaModels !== undefined && req.metaModels.length > 0) parts.push(CreateSolutionHandler.MetaModelsLabel + CreateSolutionHandler.BindingsOf(req.metaModels))
+            if (req.libraries !== undefined && req.libraries.length > 0) parts.push(CreateSolutionHandler.LibrariesLabel + CreateSolutionHandler.BindingsOf(req.libraries))
         }
         return parts.join(CreateSolutionHandler.Separator)
+    }
+
+    private static BindingsOf(refs: ReadonlyArray<{ id: string; version: string }>): string
+    {
+        return refs.map((r) => r.id + CreateSolutionHandler.BindingVersionSeparator + r.version).join(CreateSolutionHandler.ListSeparator)
     }
 
     private static SummaryOf(req: CreateSolutionRequest, result: CreateSolutionResult, remote: boolean): string

@@ -82,4 +82,12 @@ describe('EnvSolutionsService', () =>
         await expect(new EnvSolutionsService(new FakeRelay(client)).ListSolutions(dev)).rejects.toBeDefined()
         expect(client.Closed).toBe(1)
     })
+
+    it('closes the relay when the create fails', async () =>
+    {
+        const client = new FakeClient([])
+        client.CreateSolution = async () => { throw new Error('boom') }
+        await expect(new EnvSolutionsService(new FakeRelay(client)).CreateSolution(dev, 'orders')).rejects.toBeDefined()
+        expect(client.Closed).toBe(1)
+    })
 })

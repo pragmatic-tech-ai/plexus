@@ -741,7 +741,9 @@ export class PlexusMcpServer
                     'Creates a solution after the user confirms a card. Without `environment`: creates a local project '
                     + 'from `name`, `type`, `location` and optional base bindings (`metaModels`, `libraries`, by published '
                     + 'id + version). With `environment` (and optional `source`): creates the named solution in that '
-                    + 'environment, REPLACING any existing solution of that name. Returns the outcome, or a cancelled/error result.',
+                    + 'environment, REPLACING any existing solution of that name; there `type`, `location`, `metaModels` and '
+                    + '`libraries` apply to LOCAL creates only and are ignored (the remote create takes a name only). '
+                    + 'Returns the outcome, or a cancelled/error result.',
                 inputSchema: {
                     name: z.string(),
                     type: z.string().optional(),
