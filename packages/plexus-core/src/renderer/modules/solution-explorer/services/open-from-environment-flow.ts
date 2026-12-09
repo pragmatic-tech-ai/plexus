@@ -14,6 +14,7 @@ export interface IOpenFromEnvSession
     Open(target: TargetRef): Promise<void>;
     Close(): Promise<void>;
     SelectAuthoring(solutionId: string): Promise<unknown>;
+    CreateSolution(params: { Name: string }): Promise<unknown>;
 }
 
 // The part of the engine solution manager the flow drives (SolutionManagerService satisfies it).
@@ -42,6 +43,9 @@ export class OpenFromEnvironmentFlow
 {
     private static readonly ActiveSolutionProperty = 'ActiveSolution'
     private static readonly OpenFailedTitle = 'Open from dev environment failed'
+    private static readonly CreatedButNotOpenedTemplate = "'{name}' was created in {env} but could not be opened — use Open from dev environment to open it."
+    private static readonly NamePlaceholder = '{name}'
+    private static readonly EnvPlaceholder = '{env}'
 
     private running = false
     private bound = false
@@ -102,7 +106,7 @@ export class OpenFromEnvironmentFlow
     // (via the running flag) when it was not already entered through Run, so the replace's close never
     // tears down the session the new environment is about to own, and ensures the watcher is live so
     // the session is released once this solution later closes.
-    public async OpenByRef(env: TargetRef, name: string): Promise<void>
+    public async OpenByRef(env: TargetRef, name: string, create = false): Promise<void>
     {
         this.EnsureWatching()
         const owns = !this.running
@@ -113,10 +117,16 @@ export class OpenFromEnvironmentFlow
             if (!await this.ReplaceCurrentDevSolution()) return
             const baseline = this.manager.ActiveSolution
             const location = DevEnvironmentLocation.Build(env.Name, name)
+            let created = false
             try
             {
                 this.bound = true
                 await this.session.Open(env)
+                if (create)
+                {
+                    await this.session.CreateSolution({ Name: name })
+                    created = true
+                }
                 await this.session.SelectAuthoring(name)
                 this.registry.ExpectOpen(location, env, name)
                 await this.manager.OpenSolution(location)
@@ -125,7 +135,7 @@ export class OpenFromEnvironmentFlow
             {
                 this.registry.CancelExpected()
                 await this.Abort(baseline)
-                await this.Surface(e)
+                await this.Surface(created ? new Error(OpenFromEnvironmentFlow.CreatedButNotOpened(name, env.Name)) : e)
                 return
             }
             this.registry.CancelExpected()
@@ -226,6 +236,13 @@ export class OpenFromEnvironmentFlow
         {
             // Best effort: nothing more can be done for a session that will not close.
         }
+    }
+
+    private static CreatedButNotOpened(name: string, env: string): string
+    {
+        return OpenFromEnvironmentFlow.CreatedButNotOpenedTemplate
+            .replace(OpenFromEnvironmentFlow.NamePlaceholder, name)
+            .replace(OpenFromEnvironmentFlow.EnvPlaceholder, env)
     }
 
     private async Surface(error: unknown): Promise<void>

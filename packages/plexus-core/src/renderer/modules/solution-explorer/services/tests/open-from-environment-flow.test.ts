@@ -29,6 +29,7 @@ class FakeSession implements IOpenFromEnvSession
     }
 
     public SelectAuthoring(id: string): Promise<unknown> { return this.Step(`select:${id}`, 'select') }
+    public CreateSolution(params: { Name: string }): Promise<unknown> { return this.Step(`CreateSolution:${params.Name}`, 'create') }
 
     private Step(entry: string, kind: string): Promise<void>
     {
@@ -427,5 +428,32 @@ describe('OpenFromEnvironmentFlow', () =>
         expect(rig.Manager.ActiveSolution).toBeUndefined()
         expect(rig.Manager.Opened).toBeUndefined()
         expect(rig.Dialogs.Shown[0]!.Content.Message).toBe('open boom')
+    })
+
+    it('OpenByRef with create inserts CreateSolution between the bind and SelectAuthoring', async () =>
+    {
+        const rig = new Rig()
+        await rig.Flow(Choice).OpenByRef({ Name: 'prod', Source: TargetSource.Console }, 'alpha', true)
+        expect(rig.Log).toEqual(['open:prod', 'CreateSolution:alpha', 'select:alpha', 'opensolution:dev-environment://prod/alpha'])
+    })
+
+    it('OpenByRef with create surfaces an orphan-aware message when the open fails after the create, and rolls back', async () =>
+    {
+        const rig = new Rig()
+        rig.Session.FailOn = 'select'
+        await rig.Flow(Choice).OpenByRef({ Name: 'prod', Source: TargetSource.Console }, 'alpha', true)
+        expect(rig.Log).toEqual(['open:prod', 'CreateSolution:alpha', 'select:alpha', 'close'])
+        expect(rig.Dialogs.Shown[0]!.Content.Message).toContain("'alpha' was created")
+        expect(rig.Manager.ActiveSolution).toBeUndefined()
+    })
+
+    it('OpenByRef with create surfaces the raw error when the create itself fails, and rolls back', async () =>
+    {
+        const rig = new Rig()
+        rig.Session.FailOn = 'create'
+        await rig.Flow(Choice).OpenByRef({ Name: 'prod', Source: TargetSource.Console }, 'alpha', true)
+        expect(rig.Log).toEqual(['open:prod', 'CreateSolution:alpha', 'close'])
+        expect(rig.Dialogs.Shown[0]!.Content.Message).toBe('create boom')
+        expect(rig.Manager.ActiveSolution).toBeUndefined()
     })
 })
