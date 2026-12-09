@@ -70,6 +70,14 @@ describe('DeployApplicationHandler', () => {
         expect(f.released).toEqual(['d1'])
     })
 
+    it('omits a dangling version when AppVersion is empty', async () => {
+        const f = new Fixture()
+        f.outcome = { Status: EnvironmentPublishStatus.Applied, AppName: 'app', AppVersion: '' }
+        f.Handle(Req)
+        await f.Press('AcceptCommand')
+        expect(f.card!.ResultText).not.toContain(' v')
+    })
+
     it('Reject replies cancelled, neither builds nor deploys, and releases', async () => {
         const f = new Fixture()
         f.Handle(Req)

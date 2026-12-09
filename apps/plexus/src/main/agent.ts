@@ -69,7 +69,7 @@ export async function registerAgentHandlers(): Promise<void>
         servers: {
             [MCP_SERVER_KEY]: { type: 'http', url: mcpServer.Url, tagSession: true },
         },
-        // The four Plexus MCP tools + read-only built-ins auto-approve; everything
+        // The Plexus MCP tools + read-only built-ins auto-approve; everything
         // else (Bash, WebFetch, Write outside edits, …) routes to approve_tool.
         allowedTools: [ASK_TOOL_QUALIFIED, REFRESH_TOOL_QUALIFIED, CREATE_PROJECT_TOOL_QUALIFIED, GET_PROBLEMS_TOOL_QUALIFIED,
                        DIAGNOSTICS_TOOL_QUALIFIED, FILES_TOOL_QUALIFIED, MODEL_TOOL_QUALIFIED, SOLUTIONS_TOOL_QUALIFIED, CLOSE_SOLUTION_TOOL_QUALIFIED, CREATE_SOLUTION_TOOL_QUALIFIED, OPEN_SOLUTION_TOOL_QUALIFIED, CONTRIBUTE_GRAPH_TOOL_QUALIFIED, DEPLOY_APPLICATION_TOOL_QUALIFIED, RUN_TEST_TOOL_QUALIFIED, BUILD_SOLUTION_TOOL_QUALIFIED, RUNTIME_TOOL_QUALIFIED, GET_SKILL_CONTEXT_TOOL_QUALIFIED, PROPOSE_MODEL_PATCH_TOOL_QUALIFIED, 'Read', 'Glob', 'Grep', 'LS'],

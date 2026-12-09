@@ -576,7 +576,7 @@ export class PlexusMcpServer
     // No timeout — a human reviews the card. No sink → resolve cancelled.
     public requestRunTest(sessionId: string, req: Omit<RunTestRequest, 'id'>): Promise<RunTestResult>
     {
-        const id = `rt${(this.seq += 1)}`
+        const id = `tr${(this.seq += 1)}`
         if (this.sink === undefined) return Promise.resolve({ id, ran: false, cancelled: true, error: PlexusMcpServer.RunTestNoWindow })
         return new Promise<RunTestResult>((resolve) =>
         {

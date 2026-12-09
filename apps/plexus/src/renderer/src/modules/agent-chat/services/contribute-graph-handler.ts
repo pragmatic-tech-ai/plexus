@@ -25,6 +25,7 @@ export class ContributeGraphHandler
     private static readonly Title = 'Contribute to graph'
     private static readonly ConsequencePrefix = 'Contributes the solution\'s packages to graph '
     private static readonly ConsequenceOn = ' on '
+    private static readonly ConsequenceSuffix = '.'
     private static readonly GraphLabel = 'Graph: '
     private static readonly EnvironmentLabel = 'Environment: '
     private static readonly SourceLabel = 'Source: '
@@ -50,7 +51,7 @@ export class ContributeGraphHandler
                 id: req.id,
                 title: ContributeGraphHandler.Title,
                 detail: ContributeGraphHandler.DetailOf(req),
-                consequence: ContributeGraphHandler.ConsequencePrefix + req.graphName + ContributeGraphHandler.ConsequenceOn + req.environment + '.',
+                consequence: ContributeGraphHandler.ConsequencePrefix + req.graphName + ContributeGraphHandler.ConsequenceOn + req.environment + ContributeGraphHandler.ConsequenceSuffix,
             },
             (decision) => this.Decide(decision, req, card, host),
         )

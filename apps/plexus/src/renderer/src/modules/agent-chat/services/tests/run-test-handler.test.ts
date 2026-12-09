@@ -79,6 +79,7 @@ describe('RunTestHandler', () => {
         expect(JSON.stringify(f.replies)).not.toContain('secret')
         expect(f.replies[0].appUrl).toBe('https://h/app/dev/app/')
         expect(f.card!.IsDone).toBe(true)
+        expect(f.card!.ResultText).not.toContain(' v')
     })
 
     it('Reject replies cancelled, neither builds nor runs, and releases', async () => {

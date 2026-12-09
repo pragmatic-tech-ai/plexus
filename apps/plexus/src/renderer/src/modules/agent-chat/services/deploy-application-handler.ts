@@ -19,6 +19,7 @@ export class DeployApplicationHandler
     private static readonly Title = 'Deploy application'
     private static readonly ConsequencePrefix = 'Deploys a running application '
     private static readonly ConsequenceTo = ' to environment '
+    private static readonly ConsequenceSuffix = '.'
     private static readonly ApplicationLabel = 'Application: '
     private static readonly EnvironmentLabel = 'Environment: '
     private static readonly SourceLabel = 'Source: '
@@ -47,7 +48,7 @@ export class DeployApplicationHandler
                 id: req.id,
                 title: DeployApplicationHandler.Title,
                 detail: DeployApplicationHandler.DetailOf(req),
-                consequence: DeployApplicationHandler.ConsequencePrefix + req.ref + DeployApplicationHandler.ConsequenceTo + req.environment + '.',
+                consequence: DeployApplicationHandler.ConsequencePrefix + req.ref + DeployApplicationHandler.ConsequenceTo + req.environment + DeployApplicationHandler.ConsequenceSuffix,
             },
             (decision) => this.Decide(decision, req, card, host),
         )
@@ -115,7 +116,8 @@ export class DeployApplicationHandler
     private static SummaryOf(req: DeployApplicationRequest, result: DeployApplicationResult): string
     {
         if (result.error !== undefined) return result.error
-        const name = (result.appName ?? req.ref) + DeployApplicationHandler.VersionSeparator + (result.appVersion ?? '')
+        const version = result.appVersion !== undefined && result.appVersion !== '' ? DeployApplicationHandler.VersionSeparator + result.appVersion : ''
+        const name = (result.appName ?? req.ref) + version
         if (result.deployed) return DeployApplicationHandler.DeployedPrefix + name
         const reason = result.reason !== undefined ? DeployApplicationHandler.ReasonSeparator + result.reason : ''
         return DeployApplicationHandler.FailedFallback + DeployApplicationHandler.StatusPrefix + (result.status ?? '') + reason
