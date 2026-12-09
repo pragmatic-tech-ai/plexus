@@ -4,7 +4,7 @@
 // via the OpenFromEnvironmentFlow active-solution watcher, so no session is touched here.
 // Replies via the agent bridge, which unblocks the tool call in main.
 import { ServiceBase, ServiceKey, type IServiceProvider } from '@pragmatic-tech-ai/mural/runtime'
-import { SolutionServices } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-seams'
+import { SolutionManagerService } from '@pragmatic-tech-ai/todl'
 import { AgentEventKind, type CloseSolutionRequest, type CloseSolutionResult, type IAgentApi } from '../../../../shared/agent-api.js'
 import { ActiveSolutionMembers } from '../solution/active-solution-members.js'
 
@@ -56,7 +56,7 @@ export class SolutionCloseService extends ServiceBase
         {
             return { id: req.id, closed: false, error: SolutionCloseService.RefNotInSolution }
         }
-        await this.Provider.getRequired(SolutionServices.Key).Manager.CloseSolution()
+        await this.Provider.getRequired(SolutionManagerService.Key).CloseSolution()
         return { id: req.id, closed: true }
     }
 }
