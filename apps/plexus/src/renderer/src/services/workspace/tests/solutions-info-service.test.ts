@@ -11,7 +11,8 @@ import {
 
 class FakeRepository
 {
-    public nodesOfMetaKind(kind: MetaKind): string[] { return kind === MetaKind.Concept ? ['Component', 'Service'] : [] }
+    public constructor(private readonly concepts: string[] = ['Component', 'Service']) {}
+    public nodesOfMetaKind(kind: MetaKind): string[] { return kind === MetaKind.Concept ? this.concepts : [] }
     public effectiveSchema(concept: string): unknown
     {
         return concept === 'Component'
@@ -31,7 +32,7 @@ class SolutionsHarness
     public readonly manager = new FakeSolutionManager()
     private handler: ((m: TaggedAgentEvent) => void) | undefined
 
-    constructor(projectType = 'architecture')
+    constructor(projectType = 'architecture', concepts?: string[])
     {
         ;(globalThis as unknown as { api: unknown }).api = {
             agent: {
@@ -43,7 +44,7 @@ class SolutionsHarness
         this.manager.AddResolved({ RootPath: 'dev-environment://env1/b', Name: 'B', Type: projectType })
         this.manager.RegisterOn(this.provider)
         this.provider.registerInstance(ArchitectureModelService.Key,
-            { modelFor: async () => ({ repository: () => new FakeRepository() }) } as unknown as ArchitectureModelService)
+            { modelFor: async () => ({ repository: () => new FakeRepository(concepts) }) } as unknown as ArchitectureModelService)
     }
 
     public static Settle(): Promise<void> { return new Promise((r) => setTimeout(r, 0)) }
@@ -101,6 +102,29 @@ describe('SolutionsInfoService', () => {
         const r = await h.Ask({ mode: SolutionsMode.Describe, ref: '/p/a' })
         expect(r.describe?.metaModels).toEqual(['mm@1.0.0'])
         expect(r.describe?.libraries).toEqual(['lib@2.0.0'])
+    })
+
+    test('describe on a non-architecture (library) member returns a valid describe, no error', async () => {
+        const r = await new SolutionsHarness('library').Ask({ mode: SolutionsMode.Describe, ref: '/p/a' })
+        expect(r.error).toBeUndefined()
+        expect(r.describe?.origin).toBe('local')
+        expect(r.describe?.members).toHaveLength(2)
+    })
+
+    test('describe omits bindings when the manifest read fails', async () => {
+        const h = new SolutionsHarness()
+        h.manager.ActiveSolution!.Members.ToArray()[0]!.Storage = { ReadText: async () => { throw new Error('no manifest') } } as never
+        const r = await h.Ask({ mode: SolutionsMode.Describe, ref: '/p/a' })
+        expect(r.error).toBeUndefined()
+        expect(r.describe?.metaModels).toBeUndefined()
+        expect(r.describe?.libraries).toBeUndefined()
+    })
+
+    test('metamodel caps at 500 concepts and flags truncated', async () => {
+        const ids = Array.from({ length: 501 }, (_, i) => `C${i}`)
+        const r = await new SolutionsHarness('architecture', ids).Ask({ mode: SolutionsMode.Metamodel, ref: '/p/a' })
+        expect(r.metamodel).toHaveLength(500)
+        expect(r.truncated).toBe(true)
     })
 
     test('describe on an unresolvable ref replies with an error', async () => {

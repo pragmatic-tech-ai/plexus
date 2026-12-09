@@ -213,6 +213,7 @@ export interface SolutionsResult
     active?: OpenSolutionSummary | null
     describe?: SolutionDescribe
     metamodel?: MetamodelConcept[]
+    truncated?: boolean
     error?: string
 }
 // Which local diagnostic the `diagnostics` tool runs.

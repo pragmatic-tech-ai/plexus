@@ -607,7 +607,8 @@ export class PlexusMcpServer
                 description:
                     'Read-only solution queries. mode "active" returns the active solution; "open" lists the open '
                     + 'solution members (name, folder, origin local|dev-environment); "describe" (needs `ref`, a member '
-                    + 'path) returns its members, base bindings and build state; "metamodel" (needs `ref`, an '
+                    + 'path) returns its members, base bindings and build state (buildState reflects the shared solution graph, '
+                    + 'solution-global, not a single member); "metamodel" (needs `ref`, an '
                     + 'architecture project path) lists the meta-model concepts with their fields and relationships. '
                     + 'Modes "environments" and "list" discover environments and their solutions.',
                 inputSchema: {

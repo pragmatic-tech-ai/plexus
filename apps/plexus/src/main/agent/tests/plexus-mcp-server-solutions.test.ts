@@ -59,7 +59,7 @@ describe('PlexusMcpServer — solutions query', () => {
     })
 })
 
-class ModelProtocolFixture
+class SolutionsProtocolFixture
 {
     public server: PlexusMcpServer | undefined
     public client: Client | undefined
@@ -83,7 +83,7 @@ class ModelProtocolFixture
 }
 
 describe('PlexusMcpServer — solutions over the MCP protocol', () => {
-    const fixture = new ModelProtocolFixture()
+    const fixture = new SolutionsProtocolFixture()
     afterEach(async () => { await fixture.Close() })
 
     test('a real client solutions call with no sink wired returns the error payload (no hang)', async () => {

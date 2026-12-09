@@ -18,6 +18,8 @@ export class SolutionsInfoService extends ServiceBase
 {
     public static readonly Key = new ServiceKey<SolutionsInfoService>('SolutionsInfoService')
 
+    public static readonly MaxMetamodelConcepts = 500
+
     private static readonly NoBridge =
         'SolutionsInfoService: window.api.agent is unavailable — the Electron preload bridge did not load.'
     private static readonly NotOpen = 'Solution member is not open: no open member contains the given ref.'
@@ -141,8 +143,10 @@ export class SolutionsInfoService extends ServiceBase
         const model = await this.Provider.getRequired(ArchitectureModelService.Key).modelFor(member)
         if (model === undefined) return { id, error: SolutionsInfoService.NotArchitecture }
         const repo: Repository = model.repository()
-        const metamodel = repo.nodesOfMetaKind(MetaKind.Concept).map((c) => SolutionsInfoService.ConceptOf(c, repo.effectiveSchema(c)))
-        return { id, metamodel }
+        const all = repo.nodesOfMetaKind(MetaKind.Concept)
+        const capped = all.slice(0, SolutionsInfoService.MaxMetamodelConcepts)
+        const metamodel = capped.map((c) => SolutionsInfoService.ConceptOf(c, repo.effectiveSchema(c)))
+        return all.length > capped.length ? { id, metamodel, truncated: true } : { id, metamodel }
     }
 
     private static ConceptOf(id: string, schema: ConceptSchema): MetamodelConcept
