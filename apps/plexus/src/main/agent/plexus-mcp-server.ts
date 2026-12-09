@@ -34,6 +34,7 @@ import {
     DIAGNOSTICS_TOOL_NAME,
     DiagnosticsMode,
     CLOSE_SOLUTION_TOOL_NAME,
+    CREATE_SOLUTION_TOOL_NAME,
     FILES_TOOL_NAME,
     FILES_TOOL_QUALIFIED,
     FilesMode,
@@ -55,6 +56,8 @@ import {
     type CreateProjectResult,
     type CloseSolutionRequest,
     type CloseSolutionResult,
+    type CreateSolutionRequest,
+    type CreateSolutionResult,
     type FilesRequest,
     type FilesResult,
     type GetProblemsResult,
@@ -101,6 +104,7 @@ export class PlexusMcpServer
     private readonly pendingProblems = new Map<string, (result: GetProblemsResult) => void>()
     private readonly pendingFiles = new Map<string, (result: FilesResult) => void>()
     private readonly pendingModelQuery = new Map<string, (result: ModelQueryResult) => void>()
+    private readonly pendingCreateSolution = new Map<string, (result: CreateSolutionResult) => void>()
     private readonly pendingCloseSolution = new Map<string, (result: CloseSolutionResult) => void>()
     private readonly pendingSolutions = new Map<string, (result: SolutionsResult) => void>()
     // Pending tool-approval requests, keyed by minted id → a resolver that takes the
@@ -131,6 +135,7 @@ export class PlexusMcpServer
     private static readonly CloseSolutionTimeout = 'Timed out waiting for the Plexus UI to close the solution.'
     private static readonly SolutionsNoWindow = 'No Plexus window is available to query solutions.'
     private static readonly SolutionsTimeout = 'Timed out waiting for the Plexus UI to answer the solutions query.'
+    private static readonly CreateSolutionNoWindow = 'No Plexus window is available to create a solution.'
     private static readonly ServerClosed = 'Server closed.'
     private static readonly DenyBehavior = 'deny'
 
@@ -373,6 +378,30 @@ export class PlexusMcpServer
         })
     }
 
+    // Deliver the renderer's card outcome to a blocked create_solution call; no-op if stale.
+    public resolveCreateSolution(result: CreateSolutionResult): void
+    {
+        const done = this.pendingCreateSolution.get(result.id)
+        if (done === undefined) return
+        this.pendingCreateSolution.delete(result.id)
+        done(result)
+    }
+
+    // The `create_solution` tool: a card-gated action. Emit a CreateSolution request and await
+    // the user's decision. No timeout — a human reviews the card. No sink → resolve cancelled
+    // so the round-trip still completes.
+    public requestCreateSolution(sessionId: string, req: Omit<CreateSolutionRequest, 'id'>): Promise<CreateSolutionResult>
+    {
+        const id = `cr${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, created: false, cancelled: true, error: PlexusMcpServer.CreateSolutionNoWindow })
+        return new Promise<CreateSolutionResult>((resolve) =>
+        {
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingCreateSolution.set(id, resolve)
+            this.emit(sessionId, { Kind: AgentEventKind.CreateSolution, Request: { ...req, id } })
+        })
+    }
+
     // The read-only `solutions` tool: no approval. Emit a Solutions request and await the
     // renderer's answer, guarded by timeoutMs.
     public requestSolutions(sessionId: string, req: Omit<SolutionsRequest, 'id'>): Promise<SolutionsResult>
@@ -488,6 +517,7 @@ export class PlexusMcpServer
         for (const [id, done] of [...this.pendingFiles]) { this.pendingFiles.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingModelQuery]) { this.pendingModelQuery.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingCloseSolution]) { this.pendingCloseSolution.delete(id); done({ id, closed: false, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingCreateSolution]) { this.pendingCreateSolution.delete(id); done({ id, created: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingSolutions]) { this.pendingSolutions.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingApprovals]) { this.pendingApprovals.delete(id); done(ToolApprovalDecision.AllowOnce) }
         for (const [id, done] of [...this.pendingModelPatches]) { this.pendingModelPatches.delete(id); done({ id, decision: ModelPatchDecision.Reject }) }
@@ -670,6 +700,32 @@ export class PlexusMcpServer
             async ({ ref }) =>
             {
                 const result = await this.requestCloseSolution(sessionId, { ref })
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            CREATE_SOLUTION_TOOL_NAME,
+            {
+                title: 'Create a solution',
+                description:
+                    'Creates a solution after the user confirms a card. Without `environment`: creates a local project '
+                    + 'from `name`, `type`, `location` and optional base bindings (`metaModels`, `libraries`, by published '
+                    + 'id + version). With `environment` (and optional `source`): creates the named solution in that '
+                    + 'environment, REPLACING any existing solution of that name. Returns the outcome, or a cancelled/error result.',
+                inputSchema: {
+                    name: z.string(),
+                    type: z.string().optional(),
+                    location: z.string().optional(),
+                    environment: z.string().optional(),
+                    source: z.string().optional(),
+                    metaModels: z.array(z.object({ id: z.string(), version: z.string() })).optional(),
+                    libraries: z.array(z.object({ id: z.string(), version: z.string() })).optional(),
+                },
+            },
+            async (args) =>
+            {
+                const result = await this.requestCreateSolution(sessionId, args)
                 return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
             },
         )

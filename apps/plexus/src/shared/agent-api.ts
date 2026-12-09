@@ -33,6 +33,8 @@ export enum AgentChannel
     SolutionsResult = 'agent:solutions-result',
     // renderer→main: the outcome of a pending close_solution call (unblocks the tool).
     CloseSolutionResult = 'agent:close-solution-result',
+    // renderer→main: the create_solution card's outcome (unblocks the tool).
+    CreateSolutionResult = 'agent:create-solution-result',
     // renderer→main: the user's verdict for a pending tool-approval card
     // (unblocks the approve_tool permission hook).
     AnswerToolApproval = 'agent:answer-tool-approval',
@@ -78,6 +80,9 @@ export enum AgentEventKind
     // The agent called close_solution: the renderer closes the active solution and
     // replies via AgentChannel.CloseSolutionResult.
     CloseSolution  = 'close-solution',
+    // The agent called create_solution: the renderer shows a confirm card and replies
+    // via AgentChannel.CreateSolutionResult.
+    CreateSolution = 'create-solution',
     // The CLI's permission hook (approve_tool) needs a verdict for a consequential
     // tool (e.g. Bash): render an approval card and block until the user answers
     // or the countdown auto-approves (see PlexusMcpServer + AnswerToolApproval).
@@ -188,6 +193,30 @@ export const CLOSE_SOLUTION_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${CLOSE_SO
 // close_solution payloads. Optional `ref` is a guard: it must resolve within the active solution.
 export interface CloseSolutionRequest { id: string; ref?: string }
 export interface CloseSolutionResult { id: string; closed: boolean; error?: string }
+export const CREATE_SOLUTION_TOOL_NAME = 'create_solution'
+export const CREATE_SOLUTION_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${CREATE_SOLUTION_TOOL_NAME}`
+// create_solution payloads. With `environment` → remote create-or-replace of a named solution;
+// otherwise a local project is created from name/type/location (+ base bindings).
+export interface CreateSolutionRequest
+{
+    id: string
+    name: string
+    type?: string
+    location?: string
+    environment?: string
+    source?: string
+    metaModels?: { id: string; version: string }[]
+    libraries?: { id: string; version: string }[]
+}
+export interface CreateSolutionResult
+{
+    id: string
+    created: boolean
+    cancelled?: boolean
+    folder?: string
+    name?: string
+    error?: string
+}
 // Origin scheme prefix of a dev-environment solution member's folder.
 export const DEV_ENVIRONMENT_ORIGIN_PREFIX = 'dev-environment://'
 // Which read the `solutions` tool runs.
@@ -336,6 +365,7 @@ export interface FilesEvent          { Kind: AgentEventKind.Files; Request: File
 export interface ModelQueryEvent     { Kind: AgentEventKind.ModelQuery; Request: ModelQueryRequest }
 export interface SolutionsEvent      { Kind: AgentEventKind.Solutions; Request: SolutionsRequest }
 export interface CloseSolutionEvent  { Kind: AgentEventKind.CloseSolution; Request: CloseSolutionRequest }
+export interface CreateSolutionEvent { Kind: AgentEventKind.CreateSolution; Request: CreateSolutionRequest }
 export interface ToolApprovalEvent   { Kind: AgentEventKind.ToolApproval; Request: ToolApprovalRequest }
 export interface ProposedModelPatchEvent { Kind: AgentEventKind.ProposedModelPatch; Request: ProposedModelPatchRequest }
 export interface TurnCompleteEvent   { Kind: AgentEventKind.TurnComplete }
@@ -355,6 +385,7 @@ export type AgentEvent =
     | ModelQueryEvent
     | SolutionsEvent
     | CloseSolutionEvent
+    | CreateSolutionEvent
     | ToolApprovalEvent
     | ProposedModelPatchEvent
     | TurnCompleteEvent
@@ -408,6 +439,8 @@ export interface IAgentApi
     solutionsResult(result: SolutionsResult): Promise<void>;
     // The renderer's outcome for a pending close_solution call.
     closeSolutionResult(result: CloseSolutionResult): Promise<void>;
+    // The renderer's outcome for a pending create_solution call.
+    createSolutionResult(result: CreateSolutionResult): Promise<void>;
     // Reply to a pending tool-approval card; unblocks the approve_tool hook.
     answerToolApproval(answer: ToolApprovalAnswer): Promise<void>;
     // Read the persistent approval rules for a project (settings surface).

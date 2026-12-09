@@ -7,10 +7,10 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-    AgentChannel, APPROVE_TOOL_QUALIFIED, ASK_TOOL_QUALIFIED, CREATE_PROJECT_TOOL_QUALIFIED, CLOSE_SOLUTION_TOOL_QUALIFIED, DIAGNOSTICS_TOOL_QUALIFIED, FILES_TOOL_QUALIFIED, GET_PROBLEMS_TOOL_QUALIFIED, MODEL_TOOL_QUALIFIED, SOLUTIONS_TOOL_QUALIFIED,
+    AgentChannel, APPROVE_TOOL_QUALIFIED, ASK_TOOL_QUALIFIED, CREATE_PROJECT_TOOL_QUALIFIED, CLOSE_SOLUTION_TOOL_QUALIFIED, CREATE_SOLUTION_TOOL_QUALIFIED, DIAGNOSTICS_TOOL_QUALIFIED, FILES_TOOL_QUALIFIED, GET_PROBLEMS_TOOL_QUALIFIED, MODEL_TOOL_QUALIFIED, SOLUTIONS_TOOL_QUALIFIED,
     MCP_SERVER_KEY, REFRESH_TOOL_QUALIFIED,
     type ApprovalRule, type CreateProjectResult, type FilesResult, type GetProblemsResult, type ModelQueryResult, type ProjectCatalog, type QuestionAnswer,
-    type CloseSolutionResult, type RefreshProjectResult, type SolutionsResult, type TaggedAgentEvent, type ToolApprovalAnswer,
+    type CloseSolutionResult, type CreateSolutionResult, type RefreshProjectResult, type SolutionsResult, type TaggedAgentEvent, type ToolApprovalAnswer,
 } from '../shared/agent-api.js'
 import { SkillChannel, type SkillDescriptor } from '../shared/skill-api.js'
 import { GET_SKILL_CONTEXT_TOOL_QUALIFIED } from '../shared/agent-api.js'
@@ -72,7 +72,7 @@ export async function registerAgentHandlers(): Promise<void>
         // The four Plexus MCP tools + read-only built-ins auto-approve; everything
         // else (Bash, WebFetch, Write outside edits, …) routes to approve_tool.
         allowedTools: [ASK_TOOL_QUALIFIED, REFRESH_TOOL_QUALIFIED, CREATE_PROJECT_TOOL_QUALIFIED, GET_PROBLEMS_TOOL_QUALIFIED,
-                       DIAGNOSTICS_TOOL_QUALIFIED, FILES_TOOL_QUALIFIED, MODEL_TOOL_QUALIFIED, SOLUTIONS_TOOL_QUALIFIED, CLOSE_SOLUTION_TOOL_QUALIFIED, GET_SKILL_CONTEXT_TOOL_QUALIFIED, PROPOSE_MODEL_PATCH_TOOL_QUALIFIED, 'Read', 'Glob', 'Grep', 'LS'],
+                       DIAGNOSTICS_TOOL_QUALIFIED, FILES_TOOL_QUALIFIED, MODEL_TOOL_QUALIFIED, SOLUTIONS_TOOL_QUALIFIED, CLOSE_SOLUTION_TOOL_QUALIFIED, CREATE_SOLUTION_TOOL_QUALIFIED, GET_SKILL_CONTEXT_TOOL_QUALIFIED, PROPOSE_MODEL_PATCH_TOOL_QUALIFIED, 'Read', 'Glob', 'Grep', 'LS'],
         // Turn off Claude Code's built-in AskUserQuestion (it can't render in
         // headless -p mode → fails), so the model uses our MCP tool instead.
         disallowedTools: ['AskUserQuestion'],
@@ -145,6 +145,10 @@ export async function registerAgentHandlers(): Promise<void>
     // The renderer's close outcome → unblock the close_solution tool call.
     ipcMain.handle(AgentChannel.CloseSolutionResult, (_e, result: CloseSolutionResult): void => {
         mcpServer.resolveCloseSolution(result)
+    })
+    // The renderer's create outcome → unblock the create_solution tool call.
+    ipcMain.handle(AgentChannel.CreateSolutionResult, (_e, result: CreateSolutionResult): void => {
+        mcpServer.resolveCreateSolution(result)
     })
     // The renderer's storage outcome → unblock the files tool call.
     ipcMain.handle(AgentChannel.FilesResult, (_e, result: FilesResult): void => {
