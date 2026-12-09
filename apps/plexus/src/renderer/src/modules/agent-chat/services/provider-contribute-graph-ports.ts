@@ -14,8 +14,11 @@ export class ProviderContributeGraphPorts implements IContributeGraphPorts
     private static readonly BuildUnavailable = 'The solution build services are unavailable: the solution cannot be contributed.'
 
     private readonly provider: IServiceProvider
-    // Resolved once (lazily) and reused, so the solution name and the built packages read from the
-    // same SolutionServices snapshot across a single contribute request — no re-resolve TOCTOU.
+    // A fresh ProviderContributeGraphPorts is constructed per contribute_graph request (see
+    // ChatSessionsService.handleContributeGraph), so this instance's lifetime IS one contribute
+    // operation. Resolving SolutionServices once (lazily) and reusing it therefore gives a single
+    // per-operation snapshot: ActiveSolutionName and BuildPackages read the same one, with no
+    // re-resolve TOCTOU, and nothing is cached across operations.
     private resolvedServices: ISolutionServices | undefined
 
     constructor(provider: IServiceProvider)

@@ -653,8 +653,16 @@ export class TodlLanguageClient extends ServiceBase
   {
     // Remote-origin solution: suppress the local 'todl' publish so the dev environment's pushed
     // 'todl-remote' diagnostics are the sole feed for its members (no double-display in the dock).
-    // LOCAL-solution behavior is unchanged — IsRemoteSolution is false whenever no origin is registered.
-    if (this.IsRemoteSolution()) return
+    // Publish an EMPTY 'todl' slice (idempotent — Publish with [] drops the slice) rather than a bare
+    // return, so any 'todl' slice this client published for the project BEFORE its origin was
+    // registered, or before the active solution switched to a remote one, is cleared and can never
+    // linger beside the feed. LOCAL-solution behavior is unchanged — IsRemoteSolution is false
+    // whenever no origin is registered, and a local project never reaches this branch.
+    if (this.IsRemoteSolution())
+    {
+      this.diagnostics?.Publish(TodlLanguageClient.DiagnosticOwner, projectId, [])
+      return
+    }
     const byUri = this.diagsByProject.get(projectId) ?? new Map<string, Diagnostic[]>()
     const flat: Diagnostic[] = []
     for (const list of byUri.values()) flat.push(...list)
