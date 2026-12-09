@@ -264,9 +264,7 @@ export class PlexusMcpServer
         done(result)
     }
 
-    // Emit a GetProblems request and await the renderer's list. Guarded by the
-    // same timeout as refresh (reading diagnostics is fast). No sink (probe /
-    // headless) → resolve with an error so the round-trip still completes.
+    // Dispatch the `diagnostics` tool to the refresh or problems request by mode.
     public requestDiagnostics(
         sessionId: string, mode: DiagnosticsMode, path?: string, severity?: ProblemSeverity,
     ): Promise<RefreshProjectResult | GetProblemsResult>
@@ -276,6 +274,9 @@ export class PlexusMcpServer
             : this.requestProblems(sessionId, path, severity)
     }
 
+    // Emit a GetProblems request and await the renderer's list. Guarded by the
+    // same timeout as refresh (reading diagnostics is fast). No sink (probe /
+    // headless) → resolve with an error so the round-trip still completes.
     public requestProblems(sessionId: string, path?: string, severity?: ProblemSeverity): Promise<GetProblemsResult>
     {
         const id = `p${(this.seq += 1)}`
