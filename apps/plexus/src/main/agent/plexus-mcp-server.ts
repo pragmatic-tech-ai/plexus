@@ -33,6 +33,7 @@ import {
     CREATE_PROJECT_TOOL_NAME,
     DIAGNOSTICS_TOOL_NAME,
     DiagnosticsMode,
+    CLOSE_SOLUTION_TOOL_NAME,
     FILES_TOOL_NAME,
     FILES_TOOL_QUALIFIED,
     FilesMode,
@@ -52,6 +53,8 @@ import {
     type ApprovalRule,
     type CreateProjectPrefill,
     type CreateProjectResult,
+    type CloseSolutionRequest,
+    type CloseSolutionResult,
     type FilesRequest,
     type FilesResult,
     type GetProblemsResult,
@@ -98,6 +101,7 @@ export class PlexusMcpServer
     private readonly pendingProblems = new Map<string, (result: GetProblemsResult) => void>()
     private readonly pendingFiles = new Map<string, (result: FilesResult) => void>()
     private readonly pendingModelQuery = new Map<string, (result: ModelQueryResult) => void>()
+    private readonly pendingCloseSolution = new Map<string, (result: CloseSolutionResult) => void>()
     private readonly pendingSolutions = new Map<string, (result: SolutionsResult) => void>()
     // Pending tool-approval requests, keyed by minted id → a resolver that takes the
     // user's decision (or a timeout-supplied AllowOnce).
@@ -123,6 +127,8 @@ export class PlexusMcpServer
     private static readonly FilesTimeout = 'Timed out waiting for the Plexus UI to complete the file operation.'
     private static readonly ModelNoWindow = 'No Plexus window is available to query the model.'
     private static readonly ModelTimeout = 'Timed out waiting for the Plexus UI to answer the model query.'
+    private static readonly CloseSolutionNoWindow = 'No Plexus window is available to close the solution.'
+    private static readonly CloseSolutionTimeout = 'Timed out waiting for the Plexus UI to close the solution.'
     private static readonly SolutionsNoWindow = 'No Plexus window is available to query solutions.'
     private static readonly SolutionsTimeout = 'Timed out waiting for the Plexus UI to answer the solutions query.'
     private static readonly ServerClosed = 'Server closed.'
@@ -340,6 +346,33 @@ export class PlexusMcpServer
         done(result)
     }
 
+    // Deliver the renderer's close outcome to a blocked close_solution call; no-op if stale.
+    public resolveCloseSolution(result: CloseSolutionResult): void
+    {
+        const done = this.pendingCloseSolution.get(result.id)
+        if (done === undefined) return
+        this.pendingCloseSolution.delete(result.id)
+        done(result)
+    }
+
+    // The `close_solution` tool: a direct action, no card and no approval. Emit a CloseSolution
+    // request and await the renderer's outcome, guarded by timeoutMs.
+    public requestCloseSolution(sessionId: string, req: Omit<CloseSolutionRequest, 'id'>): Promise<CloseSolutionResult>
+    {
+        const id = `cs${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, closed: false, error: PlexusMcpServer.CloseSolutionNoWindow })
+        return new Promise<CloseSolutionResult>((resolve) =>
+        {
+            const timer = setTimeout(() =>
+            {
+                if (this.pendingCloseSolution.delete(id)) resolve({ id, closed: false, error: PlexusMcpServer.CloseSolutionTimeout })
+            }, this.timeoutMs)
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingCloseSolution.set(id, (result) => { clearTimeout(timer); resolve(result) })
+            this.emit(sessionId, { Kind: AgentEventKind.CloseSolution, Request: { ...req, id } })
+        })
+    }
+
     // The read-only `solutions` tool: no approval. Emit a Solutions request and await the
     // renderer's answer, guarded by timeoutMs.
     public requestSolutions(sessionId: string, req: Omit<SolutionsRequest, 'id'>): Promise<SolutionsResult>
@@ -454,6 +487,7 @@ export class PlexusMcpServer
         for (const [id, done] of [...this.pendingProblems]) { this.pendingProblems.delete(id); done({ id, problems: [], errorCount: 0, warningCount: 0, total: 0, truncated: false, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingFiles]) { this.pendingFiles.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingModelQuery]) { this.pendingModelQuery.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingCloseSolution]) { this.pendingCloseSolution.delete(id); done({ id, closed: false, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingSolutions]) { this.pendingSolutions.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingApprovals]) { this.pendingApprovals.delete(id); done(ToolApprovalDecision.AllowOnce) }
         for (const [id, done] of [...this.pendingModelPatches]) { this.pendingModelPatches.delete(id); done({ id, decision: ModelPatchDecision.Reject }) }
@@ -619,6 +653,23 @@ export class PlexusMcpServer
             async ({ mode, ref, environment, source }) =>
             {
                 const result = await this.requestSolutions(sessionId, { mode, ref, environment, source })
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            CLOSE_SOLUTION_TOOL_NAME,
+            {
+                title: 'Close the active solution',
+                description:
+                    'Closes the active solution (all its members). Optional `ref` is a guard: a member path that must '
+                    + 'belong to the active solution, otherwise nothing is closed. A solution opened from a dev environment '
+                    + 'releases its dev session automatically.',
+                inputSchema: { ref: z.string().optional() },
+            },
+            async ({ ref }) =>
+            {
+                const result = await this.requestCloseSolution(sessionId, { ref })
                 return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
             },
         )
