@@ -1,6 +1,8 @@
-import { describe, test, expect } from 'vitest'
+import { describe, test, expect, afterEach } from 'vitest'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { PlexusMcpServer } from '../plexus-mcp-server.js'
-import { AgentEventKind, type AgentEvent, type BuildSolutionEvent } from '../../../shared/agent-api.js'
+import { AgentEventKind, BUILD_SOLUTION_TOOL_NAME, type AgentEvent, type BuildSolutionEvent } from '../../../shared/agent-api.js'
 
 class BuildFixture
 {
@@ -46,5 +48,28 @@ describe('PlexusMcpServer — build_solution', () => {
 
     test('resolveBuildSolution for a stale id is a no-op', () => {
         expect(() => new PlexusMcpServer().resolveBuildSolution({ id: 'nope', ok: false, members: [] })).not.toThrow()
+    })
+})
+
+describe('PlexusMcpServer — build_solution registration', () => {
+    let server: PlexusMcpServer | undefined
+    let client: Client | undefined
+
+    afterEach(async () => {
+        await client?.close()
+        await server?.close()
+        server = undefined
+        client = undefined
+    })
+
+    test('buildServer registers the build_solution tool with an optional flavor input', async () => {
+        server = new PlexusMcpServer()
+        await server.listen()
+        client = new Client({ name: 'test-client', version: '1.0.0' })
+        await client.connect(new StreamableHTTPClientTransport(new URL(server.Url)))
+        const { tools } = await client.listTools()
+        const build = tools.find((t) => t.name === BUILD_SOLUTION_TOOL_NAME)
+        expect(build).toBeDefined()
+        expect(build!.inputSchema.properties).toHaveProperty('flavor')
     })
 })

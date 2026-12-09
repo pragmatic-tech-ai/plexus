@@ -10,8 +10,8 @@ import {
     type AgentEvent, type BuildSolutionRequest, type BuildSolutionResult, type TaggedAgentEvent,
 } from '../../../../../shared/agent-api.js'
 
-// One recorded Build call (the storage identity + the resolved system/flavor the service picked).
-interface BuildCall { storage: unknown; systemId: string; flavorId?: string }
+// One recorded Build call (the storage identity + the resolved system/flavor/options the service picked).
+interface BuildCall { storage: unknown; systemId: string; flavorId?: string; options?: { OutputRootOverride?: string } }
 
 // A fake IBuildService: records each call and returns a scripted ProjectBuildOutput, or throws when
 // the storage is in `throwFor`.
@@ -23,9 +23,9 @@ class FakeBuildService
     public readonly okFor = new Map<unknown, boolean>()
     public readonly throwFor = new Set<unknown>()
 
-    public Build(storage: unknown, systemId: string, flavorId?: string): Promise<unknown>
+    public Build(storage: unknown, systemId: string, flavorId?: string, _progress?: unknown, options?: { OutputRootOverride?: string }): Promise<unknown>
     {
-        this.calls.push({ storage, systemId, flavorId })
+        this.calls.push({ storage, systemId, flavorId, options })
         this.order.push('build')
         if (this.throwFor.has(storage)) throw new Error('kaboom')
         const ok = this.okFor.get(storage) ?? true
@@ -83,7 +83,8 @@ class BuildHarness
 
     constructor(
         open = true,
-        systems: readonly { Id: string; flavors: readonly string[] }[] = [{ Id: 'todl', flavors: ['default', 'release'] }])
+        systems: readonly { Id: string; flavors: readonly string[] }[] = [{ Id: 'todl', flavors: ['default', 'release'] }],
+        withRegistry = true)
     {
         this.workspace = new FakeWorkspace(this.build.order)
         ;(globalThis as unknown as { api: unknown }).api = {
@@ -96,17 +97,21 @@ class BuildHarness
         this.provider.registerInstance(SolutionManagerService.Key, this.manager as unknown as SolutionManagerService)
         const facade = { Manager: this.manager, Build: this.build as unknown as IBuildService } as unknown as ISolutionServices
         this.provider.registerInstance(SolutionServices.Key, facade)
-        this.provider.registerInstance(BuildSystemRegistryKey, new FakeRegistry(systems) as never)
+        if (withRegistry) this.provider.registerInstance(BuildSystemRegistryKey, new FakeRegistry(systems) as never)
         this.provider.registerInstance(SolutionWorkspaceService.Key, this.workspace as unknown as SolutionWorkspaceService)
     }
 
-    // A resolved member whose storage reads back a manifest and resolves an OS build path.
-    public AddMember(name: string): unknown
+    // A resolved member whose storage reads back a manifest and resolves an OS build path. `badManifest`
+    // makes its ReadText reject (manifest read/parse failure); `noOsPath` omits ResolveOsPath (a
+    // non-local storage).
+    public AddMember(name: string, opts: { badManifest?: boolean; noOsPath?: boolean } = {}): unknown
     {
-        const storage = {
-            ReadText: () => Promise.resolve(JSON.stringify({ type: 'architecture', name, version: 1 })),
-            ResolveOsPath: (p: string) => `/os/${name}/${p}`,
+        const storage: Record<string, unknown> = {
+            ReadText: opts.badManifest
+                ? () => Promise.reject(new Error('no manifest'))
+                : () => Promise.resolve(JSON.stringify({ type: 'architecture', name, version: 1 })),
         }
+        if (opts.noOsPath !== true) storage.ResolveOsPath = (p: string) => `/os/${name}/${p}`
         this.manager.AddResolved({ RootPath: `/p/${name}`, Name: name }, storage)
         return storage
     }
@@ -135,9 +140,12 @@ describe('BuildSolutionService', () => {
         expect(r.members.every((m) => m.ok && m.status === 'succeeded')).toBe(true)
         expect(r.members[0]!.artifacts).toEqual(['dist/app.js'])
         expect(r.members[0]!.outputPath).toBe('/os/build')
-        // Build called per member with the resolved system + default (first) flavor.
+        // Build called per member with the resolved system + default (first) flavor, and each with
+        // its own isolated OutputRootOverride (the member's build/ dir).
         expect(h.build.calls.map((c) => c.storage)).toEqual([sa, sb])
         expect(h.build.calls.every((c) => c.systemId === 'todl' && c.flavorId === 'default')).toBe(true)
+        expect(h.build.calls[0]!.options?.OutputRootOverride).toBe('/os/A/build')
+        expect(h.build.calls[1]!.options?.OutputRootOverride).toBe('/os/B/build')
         // EnsureMemberGenerated ran, and before the first Build.
         expect(h.workspace.generated).toEqual(['A', 'B'])
         expect(h.build.order[0]).toBe('gen')
@@ -193,5 +201,53 @@ describe('BuildSolutionService', () => {
         expect(r.ok).toBe(true)
         expect(r.members[0]).toMatchObject({ name: 'A', ok: true, status: 'skipped' })
         expect(h.build.calls.length).toBe(0)
+    })
+
+    test('an absent build-system registry fails the whole solution (NOT a silent skip-all)', async () => {
+        const h = new BuildHarness(true, [], false)
+        h.AddMember('A')
+        const r = await h.Ask()
+        expect(r.ok).toBe(false)
+        expect(r.error).toBeDefined()
+        expect(r.members).toEqual([])
+        // Nothing was built — the failure is surfaced, not masked as "every member skipped".
+        expect(h.build.calls.length).toBe(0)
+    })
+
+    test('req.flavor is honoured verbatim even when the resolved system does not offer it', async () => {
+        const h = new BuildHarness(true, [{ Id: 'todl', flavors: ['default'] }])
+        h.AddMember('A')
+        const r = await h.Ask({ flavor: 'ghost' })
+        // Deliberate passthrough: the explicit override wins and is handed to Build as-is (the engine
+        // validates it); it is NOT silently substituted back to the default.
+        expect(h.build.calls[0]!.flavorId).toBe('ghost')
+        expect(r.members[0]!.name).toBe('A')
+    })
+
+    test('a member whose manifest read/parse fails is isolated; the other members still build', async () => {
+        const h = new BuildHarness()
+        h.AddMember('A', { badManifest: true })
+        h.AddMember('B')
+        const r = await h.Ask()
+        expect(r.ok).toBe(false)
+        expect(r.members[0]).toMatchObject({ name: 'A', ok: false })
+        expect(r.members[0]!.problems.length).toBeGreaterThan(0)
+        expect(r.members[1]).toMatchObject({ name: 'B', ok: true })
+        // Only B built (A failed during manifest resolution, before Build).
+        expect(h.build.calls.length).toBe(1)
+        expect(h.build.calls[0]!.storage).not.toBeUndefined()
+    })
+
+    test('a member whose storage has no local build path fails (isolated); others still build', async () => {
+        const h = new BuildHarness()
+        h.AddMember('A', { noOsPath: true })
+        h.AddMember('B')
+        const r = await h.Ask()
+        expect(r.ok).toBe(false)
+        expect(r.members[0]).toMatchObject({ name: 'A', ok: false, status: 'failed' })
+        expect(r.members[0]!.problems.length).toBeGreaterThan(0)
+        expect(r.members[1]).toMatchObject({ name: 'B', ok: true })
+        // A never reached Build (no isolated output root); B did.
+        expect(h.build.calls.length).toBe(1)
     })
 })
