@@ -10,7 +10,7 @@ import {
 import type { IDockPanel, IDocument } from '@pragmatic-tech-ai/mural/framework'
 import {
     AgentEventKind,
-    type AgentEvent, type CreateProjectRequest, type CreateSolutionRequest, type QuestionAnswer, type ToolApprovalAnswer,
+    type AgentEvent, type CreateProjectRequest, type CreateSolutionRequest, type OpenSolutionRequest, type QuestionAnswer, type ToolApprovalAnswer,
 } from '../../../../../shared/agent-api.js'
 import type { ProposedModelPatchRequest } from '../../../../../shared/model-patch-api.js'
 import { TranscriptReducer, UserMessage, AssistantMessage, type MarkdownRender } from './transcript.js'
@@ -28,6 +28,7 @@ export interface ChatSessionCallbacks
     answerToolApproval(sessionId: string, answer: ToolApprovalAnswer): void
     createProject(sessionId: string, req: CreateProjectRequest, reducer: TranscriptReducer): void
     createSolution(sessionId: string, req: CreateSolutionRequest, reducer: TranscriptReducer): void
+    openSolution(sessionId: string, req: OpenSolutionRequest, reducer: TranscriptReducer): void
     proposeModelPatch(sessionId: string, req: ProposedModelPatchRequest, reducer: TranscriptReducer): void
     // Persist a title change (and keep the store in sync); close the whole session;
     // focus this conversation's tab from the nav list.
@@ -253,6 +254,7 @@ export class ChatSession extends MuralBase implements IDockPanel, IDocument
     {
         if (event.Kind === AgentEventKind.CreateProject) { this.callbacks.createProject(this.sessionId, event.Request, this.reducer); return }
         if (event.Kind === AgentEventKind.CreateSolution) { this.callbacks.createSolution(this.sessionId, event.Request, this.reducer); return }
+        if (event.Kind === AgentEventKind.OpenSolution) { this.callbacks.openSolution(this.sessionId, event.Request, this.reducer); return }
         if (event.Kind === AgentEventKind.ProposedModelPatch) { this.callbacks.proposeModelPatch(this.sessionId, event.Request, this.reducer); return }
         this.reducer.apply(event)
     }

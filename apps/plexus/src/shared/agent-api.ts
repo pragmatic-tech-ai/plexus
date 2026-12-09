@@ -35,6 +35,8 @@ export enum AgentChannel
     CloseSolutionResult = 'agent:close-solution-result',
     // renderer→main: the create_solution card's outcome (unblocks the tool).
     CreateSolutionResult = 'agent:create-solution-result',
+    // renderer→main: the open_solution card's outcome (unblocks the tool).
+    OpenSolutionResult = 'agent:open-solution-result',
     // renderer→main: the user's verdict for a pending tool-approval card
     // (unblocks the approve_tool permission hook).
     AnswerToolApproval = 'agent:answer-tool-approval',
@@ -83,6 +85,9 @@ export enum AgentEventKind
     // The agent called create_solution: the renderer shows a confirm card and replies
     // via AgentChannel.CreateSolutionResult.
     CreateSolution = 'create-solution',
+    // The agent called open_solution: the renderer shows a confirm card and replies
+    // via AgentChannel.OpenSolutionResult.
+    OpenSolution = 'open-solution',
     // The CLI's permission hook (approve_tool) needs a verdict for a consequential
     // tool (e.g. Bash): render an approval card and block until the user answers
     // or the countdown auto-approves (see PlexusMcpServer + AnswerToolApproval).
@@ -217,6 +222,11 @@ export interface CreateSolutionResult
     name?: string
     error?: string
 }
+export const OPEN_SOLUTION_TOOL_NAME = 'open_solution'
+export const OPEN_SOLUTION_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${OPEN_SOLUTION_TOOL_NAME}`
+// open_solution payloads. `ref` is a local solution folder or a dev-environment ref; opening REPLACES the active solution.
+export interface OpenSolutionRequest { id: string; ref: string }
+export interface OpenSolutionResult { id: string; opened: boolean; cancelled?: boolean; error?: string }
 // Origin scheme prefix of a dev-environment solution member's folder.
 export const DEV_ENVIRONMENT_ORIGIN_PREFIX = 'dev-environment://'
 // Which read the `solutions` tool runs.
@@ -366,6 +376,7 @@ export interface ModelQueryEvent     { Kind: AgentEventKind.ModelQuery; Request:
 export interface SolutionsEvent      { Kind: AgentEventKind.Solutions; Request: SolutionsRequest }
 export interface CloseSolutionEvent  { Kind: AgentEventKind.CloseSolution; Request: CloseSolutionRequest }
 export interface CreateSolutionEvent { Kind: AgentEventKind.CreateSolution; Request: CreateSolutionRequest }
+export interface OpenSolutionEvent    { Kind: AgentEventKind.OpenSolution; Request: OpenSolutionRequest }
 export interface ToolApprovalEvent   { Kind: AgentEventKind.ToolApproval; Request: ToolApprovalRequest }
 export interface ProposedModelPatchEvent { Kind: AgentEventKind.ProposedModelPatch; Request: ProposedModelPatchRequest }
 export interface TurnCompleteEvent   { Kind: AgentEventKind.TurnComplete }
@@ -386,6 +397,7 @@ export type AgentEvent =
     | SolutionsEvent
     | CloseSolutionEvent
     | CreateSolutionEvent
+    | OpenSolutionEvent
     | ToolApprovalEvent
     | ProposedModelPatchEvent
     | TurnCompleteEvent
@@ -441,6 +453,8 @@ export interface IAgentApi
     closeSolutionResult(result: CloseSolutionResult): Promise<void>;
     // The renderer's outcome for a pending create_solution call.
     createSolutionResult(result: CreateSolutionResult): Promise<void>;
+    // The renderer's outcome for a pending open_solution call.
+    openSolutionResult(result: OpenSolutionResult): Promise<void>;
     // Reply to a pending tool-approval card; unblocks the approve_tool hook.
     answerToolApproval(answer: ToolApprovalAnswer): Promise<void>;
     // Read the persistent approval rules for a project (settings surface).
