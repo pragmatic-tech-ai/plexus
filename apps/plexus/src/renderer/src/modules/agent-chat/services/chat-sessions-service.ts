@@ -13,7 +13,7 @@ import {
 } from '@pragmatic-tech-ai/mural/framework'
 import {
     AgentEventKind, AgentSkillKind,
-    type AgentEvent, type CatalogItem, type CreateProjectRequest, type IAgentApi,
+    type AgentEvent, type CatalogItem, type CreateProjectRequest, type CreateSolutionRequest, type OpenSolutionRequest, type IAgentApi,
 } from '../../../../../shared/agent-api.js'
 import type { IFileSystemApi } from '@pragmatic-tech-ai/plexus-core/shared/file-system-api.js'
 import type { ISkillContextApi, SkillContext } from '../../../../../shared/skill-context-api.js'
@@ -24,6 +24,8 @@ import { OpenProjectsStore } from '@pragmatic-tech-ai/plexus-core/renderer/proje
 import { ProjectCommandsService } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-explorer/services/project-commands-service.js'
 import type { NewProjectResult } from '@pragmatic-tech-ai/plexus-core/renderer/projects/new-project-dialog-model.js'
 import { NewProjectCard } from './new-project-card.js'
+import { CreateSolutionHandler } from './create-solution-handler.js'
+import { OpenSolutionHandler } from './open-solution-handler.js'
 import { ModelPatchHandler } from './model-patch-handler.js'
 import { ModelPatchApplier } from '../../architecture-projects/services/model-patch-applier.js'
 import type { ProposedModelPatchRequest } from '../../../../../shared/model-patch-api.js'
@@ -174,6 +176,8 @@ export class ChatSessionsService extends ServiceBase
             answerQuestion: (_id, answer) => { void this.agent.answerQuestion(answer) },
             answerToolApproval: (_id, answer) => { void this.agent.answerToolApproval(answer) },
             createProject: (id, req, reducer) => { void this.handleCreateProject(id, req, reducer) },
+            createSolution: (id, req, reducer) => { this.handleCreateSolution(id, req, reducer) },
+            openSolution: (id, req, reducer) => { this.handleOpenSolution(id, req, reducer) },
             proposeModelPatch: (id, req, reducer) => this.handleModelPatch(id, req, reducer),
             rename: (id, title) => { void this.Rename(id, title) },
             close: (id) => { const c = this.Open.ToArray().find((x) => x.Id === id); if (c !== undefined) this.Close(c) },
@@ -557,6 +561,23 @@ export class ChatSessionsService extends ServiceBase
         }
         card.Form = await commands.NewProjectFormFor(close, req.prefill)
         reducer.addPendingCard(req.id, card)
+    }
+
+    // The agent called create_solution: host a confirm card in the transcript; on Accept run the
+    // local project create or the remote create-or-replace and reply. Delegated to
+    // CreateSolutionHandler so the mediation is unit-tested independently.
+    private handleCreateSolution(_sessionId: string, req: CreateSolutionRequest, reducer: TranscriptReducer): void
+    {
+        const commands = this.Provider.getRequired(ProjectCommandsService.Key)
+        new CreateSolutionHandler(commands, this.agent).Handle(req, reducer)
+    }
+
+    // The agent called open_solution: host a confirm card in the transcript; on Accept open the
+    // solution by ref (the engine's own discard prompt covers unsaved changes) and reply.
+    private handleOpenSolution(_sessionId: string, req: OpenSolutionRequest, reducer: TranscriptReducer): void
+    {
+        const commands = this.Provider.getRequired(ProjectCommandsService.Key)
+        new OpenSolutionHandler(commands, this.agent).Handle(req, reducer)
     }
 
     // The agent called propose_model_patch: host a preview card in the transcript and,

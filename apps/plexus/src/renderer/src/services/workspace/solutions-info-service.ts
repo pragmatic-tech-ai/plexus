@@ -7,16 +7,14 @@
 // the account and env-solutions bridges.
 import { ServiceBase, ServiceKey, type IServiceProvider } from '@pragmatic-tech-ai/mural/runtime'
 import { MetaKind, parseManifest, PROJECT_MANIFEST_FILENAME, type ConceptSchema, type NodeId, type Repository } from '@pragmatic-tech-ai/todl'
-import {
-    AccountWire, RelayWire, TargetIdentity, TargetSource,
-    type AccountTargets, type EnvironmentTarget, type IAccountBridge, type TargetRef,
-} from '@pragmatic-tech-ai/plexus-core/shared/account-api.js'
+import { AccountWire, RelayWire } from '@pragmatic-tech-ai/plexus-core/shared/account-api.js'
 import type { IEnvSolutionsBridge } from '../../../../shared/env-solutions-api.js'
 import { SolutionServices } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-seams'
 import {
     AgentEventKind, DEV_ENVIRONMENT_ORIGIN_PREFIX, SolutionsMode,
     type IAgentApi, type MetamodelConcept, type OpenSolutionSummary, type SolutionDescribe, type SolutionsRequest, type SolutionsResult,
 } from '../../../../shared/agent-api.js'
+import { EnvironmentTargetResolver } from './environment-target-resolver.js'
 import { ActiveSolutionMembers, type IResolvedProject } from '../solution/active-solution-members.js'
 import { ProjectType } from '../../../../shared/skill-api.js'
 import { ArchitectureModelService } from '../../modules/architecture-projects/services/architecture-model-service.js'
@@ -33,16 +31,11 @@ export class SolutionsInfoService extends ServiceBase
     private static readonly MissingRef = 'This mode requires `ref`.'
     private static readonly NotArchitecture = 'The ref is not an architecture model: the metamodel mode only supports architecture projects.'
     private static readonly MissingEnvironment = 'This mode requires `environment`.'
-    private static readonly UnknownSource = 'Unknown `source`: expected one of the known environment sources.'
-    private static readonly NoAccountBridge = 'The account bridge is unavailable — the Electron preload bridge did not load.'
     private static readonly NoEnvSolutionsBridge = 'The environment solutions bridge is unavailable — the Electron preload bridge did not load.'
-    // The source assumed for `list` when `source` is omitted and the environment is not among the develop targets.
-    private static readonly DefaultSource = TargetSource.Console
     private static readonly UnknownMode = 'Unknown solutions mode.'
     private static readonly PreludeNamespace = 'todl'
     private static readonly PreludeNamespacePrefix = 'todl.'
     private static readonly ModelUnavailable = 'The architecture model for the ref is unavailable: it failed to load.'
-    private static readonly AccountBridgeKey = 'account'
     private static readonly EnvSolutionsBridgeKey = 'envSolutions'
     private static readonly RefSeparator = '@'
     private static readonly OriginLocal = 'local'
@@ -121,8 +114,8 @@ export class SolutionsInfoService extends ServiceBase
     {
         try
         {
-            const targets = AccountWire.Unwrap(await this.AccountBridge().Targets())
-            return { id, environments: SolutionsInfoService.DevelopOf(targets).map((t) => t.Name) }
+            const targets = AccountWire.Unwrap(await EnvironmentTargetResolver.AccountBridge().Targets())
+            return { id, environments: EnvironmentTargetResolver.DevelopOf(targets).map((t) => t.Name) }
         }
         catch (e)
         {
@@ -134,13 +127,9 @@ export class SolutionsInfoService extends ServiceBase
     private async ListOf(req: SolutionsRequest): Promise<SolutionsResult>
     {
         if (req.environment === undefined || req.environment === '') return { id: req.id, error: SolutionsInfoService.MissingEnvironment }
-        let source: TargetSource
-        if (req.source === undefined || req.source === '') source = await this.DefaultSourceOf(req.environment)
-        else if (TargetIdentity.IsSource(req.source)) source = req.source
-        else return { id: req.id, error: SolutionsInfoService.UnknownSource }
-        const target: TargetRef = { Name: req.environment, Source: source }
         try
         {
+            const target = await EnvironmentTargetResolver.Resolve(req.environment, req.source)
             return { id: req.id, solutions: RelayWire.Unwrap(await this.EnvSolutionsBridge().ListSolutions(target)) }
         }
         catch (e)
@@ -149,37 +138,10 @@ export class SolutionsInfoService extends ServiceBase
         }
     }
 
-    private async DefaultSourceOf(environment: string): Promise<TargetSource>
-    {
-        try
-        {
-            const targets = AccountWire.Unwrap(await this.AccountBridge().Targets())
-            return SolutionsInfoService.DevelopOf(targets).find((t) => t.Name === environment)?.Source ?? SolutionsInfoService.DefaultSource
-        }
-        catch
-        {
-            return SolutionsInfoService.DefaultSource
-        }
-    }
-
-    // Cites the account-api documented equivalence: Develop defaults to Contribute. `??` falls back only
-    // when Develop is undefined (a console that does not list it yet), never for an empty array (intended).
-    private static DevelopOf(targets: AccountTargets): EnvironmentTarget[]
-    {
-        return targets.Develop ?? targets.Contribute
-    }
-
     // Reads one named bridge off the Electron preload's `window.api`.
     private static BridgeOf<T>(key: string): T | undefined
     {
         return (globalThis as unknown as { api?: Record<string, T | undefined> }).api?.[key]
-    }
-
-    private AccountBridge(): IAccountBridge
-    {
-        const bridge = SolutionsInfoService.BridgeOf<IAccountBridge>(SolutionsInfoService.AccountBridgeKey)
-        if (bridge === undefined) throw new Error(SolutionsInfoService.NoAccountBridge)
-        return bridge
     }
 
     private EnvSolutionsBridge(): IEnvSolutionsBridge

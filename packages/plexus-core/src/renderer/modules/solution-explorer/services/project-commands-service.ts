@@ -19,8 +19,10 @@ import {
 } from '../../../projects/new-project-dialog-model.js'
 import { OpenProjectDialogModel, type OpenProjectResult } from '../../../projects/open-project-dialog-model.js'
 import { FileSystemService, StorageService } from '../../storage/index.js'
+import { DevEnvironmentLocation } from '../../storage/dev-environment-location.js'
 import { SolutionServices } from '../../solution-seams/index.js'
 import { SolutionManagerService } from '@pragmatic-tech-ai/todl'
+import type { AccountTargets, TargetRef } from '../../../../shared/account-api.js'
 import { AccountServiceKey } from '../../account/account-service.js'
 import { EnvSolutionListerKey } from '../../env-solutions/index.js'
 import { DevStorageSessionKeys } from '../../storage/dev-storage-session-key.js'
@@ -33,6 +35,14 @@ import { ProjectLifecycle, CreateError, OpenError } from './todl-engine-ops.js'
 
 // The result of CreateProject — the tool outcome minus its correlation id.
 export type CreateOutcome = Omit<CreateProjectResult, 'id'>
+
+// The result of OpenSolutionByRef: whether the active solution actually changed, and the failure
+// sentence when it did not (a data shape the Task 6 open_solution card reports back).
+export interface OpenSolutionOutcome
+{
+    opened: boolean;
+    error?: string;
+}
 
 export class ProjectCommandsService extends ServiceBase
 {
@@ -51,6 +61,8 @@ export class ProjectCommandsService extends ServiceBase
     private static readonly CreateUnresolvedMessage = 'The project was created but did not open.'
     private static readonly UnixSeparator = '/'
     private static readonly WindowsSeparator = '\\'
+    private static readonly InvalidDevRefMessage = 'That is not a valid dev-environment reference.'
+    private static readonly UnknownEnvironmentMessage = 'No environment with that name is available for this account.'
 
     private readonly _openProjectCommand: ICommand
     private readonly _newProjectCommand: ICommand
@@ -113,14 +125,62 @@ export class ProjectCommandsService extends ServiceBase
     public async OpenFromEnvironment(): Promise<void>
     {
         if (!this.CanOpenFromEnvironment()) return
-        // One flow for the service life: it guards re-entry and watches the active solution to release the session.
-        this.openFromEnvironment ??= new OpenFromEnvironmentFlow(
+        await this.OpenFromEnvironmentFlowInstance().Run()
+    }
+
+    // One flow for the service life: it guards re-entry and watches the active solution to release the
+    // session. Shared by the interactive OpenFromEnvironment and the non-interactive OpenSolutionByRef.
+    private OpenFromEnvironmentFlowInstance(): OpenFromEnvironmentFlow
+    {
+        return (this.openFromEnvironment ??= new OpenFromEnvironmentFlow(
             () => new OpenFromEnvDialog(this.Provider.getRequired(AccountServiceKey), this.Provider.getRequired(EnvSolutionListerKey), this.dialogs),
             this.Provider.getRequired(DevStorageSessionKeys.Session),
             this.Provider.getRequired(SolutionManagerService.Key),
             this.Provider.getRequired(SolutionOriginRegistry.Key),
-            this.dialogs)
-        await this.openFromEnvironment.Run()
+            this.dialogs))
+    }
+
+    // Open a solution by reference, non-interactively (the engine's discard prompt for a dirty current
+    // solution still fires inside OpenSolution). A local folder path opens straight through the engine,
+    // exactly as the Open command does after its folder picker; a dev-environment:// locator resolves
+    // its environment's source from the account targets, then opens over the held dev session through
+    // the same flow the toolbar uses. `opened` reports whether the active solution actually changed;
+    // any failure is caught and returned as its sentence.
+    public async OpenSolutionByRef(ref: string): Promise<OpenSolutionOutcome>
+    {
+        const manager = this.Provider.getRequired(SolutionManagerService.Key)
+        const before = manager.ActiveSolution
+        try
+        {
+            if (DevEnvironmentLocation.Is(ref))
+            {
+                const parsed = DevEnvironmentLocation.Parse(ref)
+                if (parsed === undefined) throw new Error(ProjectCommandsService.InvalidDevRefMessage)
+                const target = await this.ResolveEnvironmentRef(parsed.EnvironmentName)
+                await this.OpenFromEnvironmentFlowInstance().OpenByRef(target, parsed.SolutionName)
+            }
+            else
+            {
+                await manager.OpenSolution(ref)
+            }
+        }
+        catch (e)
+        {
+            return { opened: false, error: e instanceof Error ? e.message : String(e) }
+        }
+        return { opened: manager.ActiveSolution !== before }
+    }
+
+    // Resolve a dev-environment locator's environment name to the TargetRef the flow needs: a locator
+    // carries the name but no source, so the source is taken from the account's Development targets
+    // (the same list the open-from-environment picker offers), matched by name.
+    private async ResolveEnvironmentRef(environmentName: string): Promise<TargetRef>
+    {
+        const targets: AccountTargets = await this.Provider.getRequired(AccountServiceKey).Targets()
+        const develop = targets.Develop ?? targets.Contribute
+        const match = develop.find((t) => t.Name === environmentName)
+        if (match === undefined) throw new Error(ProjectCommandsService.UnknownEnvironmentMessage)
+        return { Name: match.Name, Source: match.Source }
     }
 
     // Open Project: present the recents-or-Browse dialog; open whatever folder it resolves to.

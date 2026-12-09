@@ -76,6 +76,9 @@ const agent: IAgentApi = {
   filesResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.FilesResult, result),
   modelQueryResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.ModelQueryResult, result),
   solutionsResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.SolutionsResult, result),
+  closeSolutionResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.CloseSolutionResult, result),
+  createSolutionResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.CreateSolutionResult, result),
+  openSolutionResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.OpenSolutionResult, result),
   answerToolApproval: (answer): Promise<void> => ipcRenderer.invoke(AgentChannel.AnswerToolApproval, answer),
   resolveModelPatch: (answer): Promise<void> => ipcRenderer.invoke(ModelPatchChannel.Resolve, answer),
   listApprovalRules: (projectKey): Promise<ApprovalRule[]> => ipcRenderer.invoke(AgentChannel.ListApprovalRules, projectKey),
@@ -179,6 +182,7 @@ const graphContribute: IGraphContributeBridge = {
 }
 const envSolutions: IEnvSolutionsBridge = {
   ListSolutions: (target: TargetRef) => RelayBridge.Call(EnvSolutionsChannel.ListSolutions, target),
+  CreateSolution: (target: TargetRef, name: string) => RelayBridge.Call(EnvSolutionsChannel.CreateSolution, target, name),
 }
 const upload: IUploadBridge = {
   Upload: (target: TargetRef, solutionName: string, tree: UploadEntry[], contribution?: UploadContribution) =>

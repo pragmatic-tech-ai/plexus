@@ -407,4 +407,25 @@ describe('OpenFromEnvironmentFlow', () =>
         await first
         expect(flow.IsRunning).toBe(false)
     })
+
+    // The non-interactive entry (Task 5): no picker, the caller supplies the resolved ref + name.
+    it('OpenByRef binds the session, selects authoring, then opens the location, in that order (no picker)', async () =>
+    {
+        const rig = new Rig()
+        await rig.Flow(Choice).OpenByRef({ Name: 'prod', Source: TargetSource.Console }, 'billing')
+        expect(rig.Log).toEqual(['open:prod', 'select:billing', 'opensolution:dev-environment://prod/billing'])
+        expect(rig.Created).toEqual([])
+        expect(rig.Registry.Get(rig.Manager.Opened!)?.EnvironmentName).toBe('prod')
+    })
+
+    it('OpenByRef rolls a failed session bind back: nothing opens, the session is closed, the active solution is unchanged', async () =>
+    {
+        const rig = new Rig()
+        rig.Session.FailOn = 'open'
+        await rig.Flow(Choice).OpenByRef({ Name: 'prod', Source: TargetSource.Console }, 'billing')
+        expect(rig.Log).toEqual(['open:prod', 'close'])
+        expect(rig.Manager.ActiveSolution).toBeUndefined()
+        expect(rig.Manager.Opened).toBeUndefined()
+        expect(rig.Dialogs.Shown[0]!.Content.Message).toBe('open boom')
+    })
 })
