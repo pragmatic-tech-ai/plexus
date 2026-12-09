@@ -27,6 +27,8 @@ export enum AgentChannel
     GetProblemsResult = 'agent:get-problems-result',
     // renderer→main: the outcome of a pending files tool call (unblocks the tool).
     FilesResult = 'agent:files-result',
+    // renderer→main: the outcome of a pending model query (unblocks the tool).
+    ModelQueryResult = 'agent:model-query-result',
     // renderer→main: the user's verdict for a pending tool-approval card
     // (unblocks the approve_tool permission hook).
     AnswerToolApproval = 'agent:answer-tool-approval',
@@ -63,6 +65,9 @@ export enum AgentEventKind
     // The agent called files: the renderer performs the storage op on the resolved
     // member and replies via AgentChannel.FilesResult.
     Files          = 'files',
+    // The agent called model: the renderer answers from the architecture model and
+    // replies via AgentChannel.ModelQueryResult.
+    ModelQuery     = 'modelQuery',
     // The CLI's permission hook (approve_tool) needs a verdict for a consequential
     // tool (e.g. Bash): render an approval card and block until the user answers
     // or the countdown auto-approves (see PlexusMcpServer + AnswerToolApproval).
@@ -141,6 +146,29 @@ export interface FilesResult
     text?: string
     entries?: { name: string; isDirectory: boolean }[]
     ok?: boolean
+    error?: string
+}
+export const MODEL_TOOL_NAME = 'model'
+export const MODEL_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${MODEL_TOOL_NAME}`
+// Which read the `model` tool runs.
+export enum ModelQueryMode { Entities = 'entities', Entity = 'entity', References = 'references', Definition = 'definition' }
+// model payloads. `ref` resolves the architecture project; `entityId` is required
+// for every mode except Entities.
+export interface ModelQueryRequest { id: string; mode: ModelQueryMode; ref: string; entityId?: string }
+export interface ModelEntitySummary { id: string; concept: string; home?: string }
+export interface ModelEntityDetail extends ModelEntitySummary
+{
+    fields: Record<string, unknown>
+    refs: Record<string, string[]>
+}
+export interface ModelQueryResult
+{
+    id: string
+    entities?: ModelEntitySummary[]
+    entity?: ModelEntityDetail
+    references?: { incoming: string[]; outgoing: Record<string, string[]> }
+    definition?: { id: string; home?: string }
+    truncated?: boolean
     error?: string
 }
 // Which local diagnostic the `diagnostics` tool runs.
@@ -248,6 +276,7 @@ export interface RefreshProjectEvent { Kind: AgentEventKind.RefreshProject; Requ
 export interface CreateProjectEvent  { Kind: AgentEventKind.CreateProject; Request: CreateProjectRequest }
 export interface GetProblemsEvent    { Kind: AgentEventKind.GetProblems; Request: GetProblemsRequest }
 export interface FilesEvent          { Kind: AgentEventKind.Files; Request: FilesRequest }
+export interface ModelQueryEvent     { Kind: AgentEventKind.ModelQuery; Request: ModelQueryRequest }
 export interface ToolApprovalEvent   { Kind: AgentEventKind.ToolApproval; Request: ToolApprovalRequest }
 export interface ProposedModelPatchEvent { Kind: AgentEventKind.ProposedModelPatch; Request: ProposedModelPatchRequest }
 export interface TurnCompleteEvent   { Kind: AgentEventKind.TurnComplete }
@@ -264,6 +293,7 @@ export type AgentEvent =
     | CreateProjectEvent
     | GetProblemsEvent
     | FilesEvent
+    | ModelQueryEvent
     | ToolApprovalEvent
     | ProposedModelPatchEvent
     | TurnCompleteEvent
@@ -311,6 +341,8 @@ export interface IAgentApi
     getProblemsResult(result: GetProblemsResult): Promise<void>;
     // The renderer's outcome for a pending files tool call.
     filesResult(result: FilesResult): Promise<void>;
+    // The renderer's answer for a pending model query.
+    modelQueryResult(result: ModelQueryResult): Promise<void>;
     // Reply to a pending tool-approval card; unblocks the approve_tool hook.
     answerToolApproval(answer: ToolApprovalAnswer): Promise<void>;
     // Read the persistent approval rules for a project (settings surface).

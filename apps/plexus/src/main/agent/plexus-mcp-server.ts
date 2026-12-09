@@ -39,6 +39,8 @@ import {
     GET_PROBLEMS_TOOL_NAME,
     GET_SKILL_CONTEXT_TOOL_NAME,
     MCP_SERVER_KEY,
+    MODEL_TOOL_NAME,
+    ModelQueryMode,
     ProblemSeverity,
     REFRESH_TOOL_NAME,
     ToolApprovalDecision,
@@ -49,6 +51,8 @@ import {
     type FilesRequest,
     type FilesResult,
     type GetProblemsResult,
+    type ModelQueryRequest,
+    type ModelQueryResult,
     type Question,
     type QuestionAnswer,
     type RefreshProjectResult,
@@ -89,6 +93,7 @@ export class PlexusMcpServer
     private readonly pendingCreate = new Map<string, (result: CreateProjectResult) => void>()
     private readonly pendingProblems = new Map<string, (result: GetProblemsResult) => void>()
     private readonly pendingFiles = new Map<string, (result: FilesResult) => void>()
+    private readonly pendingModelQuery = new Map<string, (result: ModelQueryResult) => void>()
     // Pending tool-approval requests, keyed by minted id → a resolver that takes the
     // user's decision (or a timeout-supplied AllowOnce).
     private readonly pendingApprovals = new Map<string, (decision: ToolApprovalDecision) => void>()
@@ -112,6 +117,9 @@ export class PlexusMcpServer
     private static readonly FilesNoWindow = 'No Plexus window is available to access files.'
     private static readonly FilesTimeout = 'Timed out waiting for the Plexus UI to complete the file operation.'
     private static readonly FilesClosed = 'Server closed.'
+    private static readonly ModelNoWindow = 'No Plexus window is available to query the model.'
+    private static readonly ModelTimeout = 'Timed out waiting for the Plexus UI to answer the model query.'
+    private static readonly ModelClosed = 'Server closed.'
     private static readonly DenyBehavior = 'deny'
 
     // One transport per MCP session (the CLI initialises once, then reuses it).
@@ -308,6 +316,33 @@ export class PlexusMcpServer
         })
     }
 
+    // Deliver the renderer's model-query outcome to a blocked model call; no-op if stale.
+    public resolveModelQuery(result: ModelQueryResult): void
+    {
+        const done = this.pendingModelQuery.get(result.id)
+        if (done === undefined) return
+        this.pendingModelQuery.delete(result.id)
+        done(result)
+    }
+
+    // The read-only `model` tool: no approval. Emit a ModelQuery request and await the
+    // renderer's answer, guarded by timeoutMs.
+    public requestModelQuery(sessionId: string, req: Omit<ModelQueryRequest, 'id'>): Promise<ModelQueryResult>
+    {
+        const id = `mq${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, error: PlexusMcpServer.ModelNoWindow })
+        return new Promise<ModelQueryResult>((resolve) =>
+        {
+            const timer = setTimeout(() =>
+            {
+                if (this.pendingModelQuery.delete(id)) resolve({ id, error: PlexusMcpServer.ModelTimeout })
+            }, this.timeoutMs)
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingModelQuery.set(id, (result) => { clearTimeout(timer); resolve(result) })
+            this.emit(sessionId, { Kind: AgentEventKind.ModelQuery, Request: { ...req, id } })
+        })
+    }
+
     // Dispatch the `diagnostics` tool to the refresh or problems request by mode.
     public requestDiagnostics(
         sessionId: string, mode: DiagnosticsMode, path?: string, severity?: ProblemSeverity,
@@ -385,6 +420,7 @@ export class PlexusMcpServer
         for (const [id, done] of [...this.pendingCreate]) { this.pendingCreate.delete(id); done({ id, created: false, error: 'Server closed.' }) }
         for (const [id, done] of [...this.pendingProblems]) { this.pendingProblems.delete(id); done({ id, problems: [], errorCount: 0, warningCount: 0, total: 0, truncated: false, error: 'Server closed.' }) }
         for (const [id, done] of [...this.pendingFiles]) { this.pendingFiles.delete(id); done({ id, error: PlexusMcpServer.FilesClosed }) }
+        for (const [id, done] of [...this.pendingModelQuery]) { this.pendingModelQuery.delete(id); done({ id, error: PlexusMcpServer.ModelClosed }) }
         for (const [id, done] of [...this.pendingApprovals]) { this.pendingApprovals.delete(id); done(ToolApprovalDecision.AllowOnce) }
         for (const [id, done] of [...this.pendingModelPatches]) { this.pendingModelPatches.delete(id); done({ id, decision: ModelPatchDecision.Reject }) }
         for (const transport of this.transports.values()) await transport.close()
@@ -524,6 +560,29 @@ export class PlexusMcpServer
             async ({ mode, ref, path, content, to }) =>
             {
                 const result = await this.requestFiles(sessionId, { mode, ref, path, content, to })
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            MODEL_TOOL_NAME,
+            {
+                title: 'Query the architecture model',
+                description:
+                    'Read-only queries over an architecture project model, by entity id (no file positions). '
+                    + '`ref` is the project path. mode "entities" lists its own entities (id, concept, '
+                    + 'home file; capped, with `truncated`); "entity" returns the fields and outgoing '
+                    + 'references (needs `entityId`); "references" returns incoming referrers and outgoing refs '
+                    + '(needs `entityId`); "definition" returns the entity home file (needs `entityId`).',
+                inputSchema: {
+                    mode: z.nativeEnum(ModelQueryMode),
+                    ref: z.string(),
+                    entityId: z.string().optional(),
+                },
+            },
+            async ({ mode, ref, entityId }) =>
+            {
+                const result = await this.requestModelQuery(sessionId, { mode, ref, entityId })
                 return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
             },
         )

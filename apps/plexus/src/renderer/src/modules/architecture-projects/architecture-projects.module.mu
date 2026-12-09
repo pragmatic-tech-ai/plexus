@@ -9,12 +9,15 @@
 // the board module's generic BoardDocumentFactory (resolved by extension).
 
 import ModelPatchApplier from "./services/model-patch-applier.js"
+import ModelQueryService from "./services/model-query-service.js"
 import ArchActionContributor from "./services/arch-action-contributor.js"
 
 shell module ArchitectureProjectsModule [ Name = "Architecture Projects" ] {
     .services: {
         // Applies agent-proposed model patches to this project's ArchModel (Skills #4).
         ModelPatchApplier
+        // Answers the agent `model` tool (read-only entity queries). Eagerly resolved in main.js.
+        ModelQueryService
         ArchActionContributor
     }
 
