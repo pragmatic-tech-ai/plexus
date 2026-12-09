@@ -76,6 +76,8 @@ export class RuntimeService extends ServiceBase
             {
                 if (req.cypher === undefined || req.cypher.trim() === '') return { id: req.id, error: RuntimeService.MissingCypher }
                 const page = await api.Cypher(target, req.cypher)
+                // Read-only query rows/columns are forwarded verbatim as unknown[][]. If cell values ever carry
+                // secret-bearing URLs or opaque ids, re-check this pass-through against the no-credentials-in-output rule.
                 const rows: NonNullable<RuntimeResult['rows']> = { columns: page.columns, items: page.items, truncated: page.truncated }
                 if (page.nextCursor !== undefined) rows.nextCursor = page.nextCursor
                 return { id: req.id, rows }

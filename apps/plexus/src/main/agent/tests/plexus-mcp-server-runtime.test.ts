@@ -1,6 +1,8 @@
-import { describe, test, expect } from 'vitest'
+import { describe, test, expect, afterEach } from 'vitest'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { PlexusMcpServer } from '../plexus-mcp-server.js'
-import { AgentEventKind, RuntimeMode, type AgentEvent, type RuntimeEvent } from '../../../shared/agent-api.js'
+import { AgentEventKind, RUNTIME_TOOL_NAME, RuntimeMode, type AgentEvent, type RuntimeEvent } from '../../../shared/agent-api.js'
 
 class RuntimeFixture
 {
@@ -46,5 +48,29 @@ describe('PlexusMcpServer — runtime', () => {
 
     test('resolveRuntime for a stale id is a no-op', () => {
         expect(() => new PlexusMcpServer().resolveRuntime({ id: 'nope' })).not.toThrow()
+    })
+})
+
+describe('PlexusMcpServer — runtime registration', () => {
+    let server: PlexusMcpServer | undefined
+    let client: Client | undefined
+
+    afterEach(async () => {
+        await client?.close()
+        await server?.close()
+        server = undefined
+        client = undefined
+    })
+
+    test('buildServer registers the runtime tool with mode and environment inputs', async () => {
+        server = new PlexusMcpServer()
+        await server.listen()
+        client = new Client({ name: 'test-client', version: '1.0.0' })
+        await client.connect(new StreamableHTTPClientTransport(new URL(server.Url)))
+        const { tools } = await client.listTools()
+        const runtime = tools.find((t) => t.name === RUNTIME_TOOL_NAME)
+        expect(runtime).toBeDefined()
+        expect(runtime!.inputSchema.properties).toHaveProperty('mode')
+        expect(runtime!.inputSchema.properties).toHaveProperty('environment')
     })
 })

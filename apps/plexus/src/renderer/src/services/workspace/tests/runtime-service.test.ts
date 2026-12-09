@@ -49,7 +49,7 @@ class RuntimeHarness
     public readonly env = new FakeEnvironments()
     private handler: ((m: TaggedAgentEvent) => void) | undefined
 
-    constructor()
+    constructor(registerEnvironments = true)
     {
         ;(globalThis as unknown as { api: unknown }).api = {
             agent: {
@@ -57,7 +57,7 @@ class RuntimeHarness
                 runtimeResult: (r: RuntimeResult) => { this.results.push(r); return Promise.resolve() },
             },
         }
-        this.provider.registerInstance(EnvironmentsApiKey, this.env)
+        if (registerEnvironments) this.provider.registerInstance(EnvironmentsApiKey, this.env)
     }
 
     public async Ask(req: Partial<RuntimeRequest> & { mode: RuntimeMode }): Promise<RuntimeResult>
@@ -108,6 +108,13 @@ describe('RuntimeService', () => {
         const h = new RuntimeHarness()
         h.env.Fail = new Error('Sign in to read this environment.')
         expect(await h.Ask({ mode: RuntimeMode.Query, cypher: 'bad' })).toEqual({ id: 'r1', error: 'Sign in to read this environment.' })
+    })
+
+    test('an absent environments service replies a clean error (no throw)', async () => {
+        const h = new RuntimeHarness(false)
+        const r = await h.Ask({ mode: RuntimeMode.Graphs })
+        expect(r.id).toBe('r1')
+        expect(r.error).toMatch(/environments service is unavailable/i)
     })
 
     test('an unknown source replies an error', async () => {
