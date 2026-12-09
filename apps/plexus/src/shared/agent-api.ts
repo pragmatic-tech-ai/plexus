@@ -25,6 +25,12 @@ export enum AgentChannel
     // renderer→main: the current problems/diagnostics list for a pending
     // get_problems tool call (unblocks the tool).
     GetProblemsResult = 'agent:get-problems-result',
+    // renderer→main: the outcome of a pending files tool call (unblocks the tool).
+    FilesResult = 'agent:files-result',
+    // renderer→main: the outcome of a pending model query (unblocks the tool).
+    ModelQueryResult = 'agent:model-query-result',
+    // renderer→main: the outcome of a pending solutions query (unblocks the tool).
+    SolutionsResult = 'agent:solutions-result',
     // renderer→main: the user's verdict for a pending tool-approval card
     // (unblocks the approve_tool permission hook).
     AnswerToolApproval = 'agent:answer-tool-approval',
@@ -58,6 +64,15 @@ export enum AgentEventKind
     // The agent called get_problems: the renderer reads the current diagnostics
     // and replies with the list via AgentChannel.GetProblemsResult.
     GetProblems    = 'get-problems',
+    // The agent called files: the renderer performs the storage op on the resolved
+    // member and replies via AgentChannel.FilesResult.
+    Files          = 'files',
+    // The agent called model: the renderer answers from the architecture model and
+    // replies via AgentChannel.ModelQueryResult.
+    ModelQuery     = 'model-query',
+    // The agent called solutions: the renderer answers from the open solution and
+    // replies via AgentChannel.SolutionsResult.
+    Solutions      = 'solutions',
     // The CLI's permission hook (approve_tool) needs a verdict for a consequential
     // tool (e.g. Bash): render an approval card and block until the user answers
     // or the countdown auto-approves (see PlexusMcpServer + AnswerToolApproval).
@@ -121,6 +136,92 @@ export const CREATE_PROJECT_TOOL_NAME = 'create_project'
 export const CREATE_PROJECT_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${CREATE_PROJECT_TOOL_NAME}`
 export const GET_PROBLEMS_TOOL_NAME = 'get_problems'
 export const GET_PROBLEMS_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${GET_PROBLEMS_TOOL_NAME}`
+export const DIAGNOSTICS_TOOL_NAME = 'diagnostics'
+export const DIAGNOSTICS_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${DIAGNOSTICS_TOOL_NAME}`
+export const FILES_TOOL_NAME = 'files'
+export const FILES_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${FILES_TOOL_NAME}`
+// Which storage operation the `files` tool runs.
+export enum FilesMode { Read = 'read', List = 'list', Write = 'write', Move = 'move', Delete = 'delete' }
+// files payloads. `ref` resolves the solution member; `path` is project-relative POSIX
+// ('' = root for List); `content` for Write; `to` (destination) for Move.
+export interface FilesRequest { id: string; mode: FilesMode; ref: string; path: string; content?: string; to?: string }
+export interface FilesResult
+{
+    id: string
+    text?: string
+    entries?: { name: string; isDirectory: boolean }[]
+    ok?: boolean
+    error?: string
+}
+export const MODEL_TOOL_NAME = 'model'
+export const MODEL_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${MODEL_TOOL_NAME}`
+// Which read the `model` tool runs.
+export enum ModelQueryMode { Entities = 'entities', Entity = 'entity', References = 'references', Definition = 'definition' }
+// model payloads. `ref` resolves the architecture project; `entityId` is required
+// for every mode except Entities.
+export interface ModelQueryRequest { id: string; mode: ModelQueryMode; ref: string; entityId?: string }
+export interface ModelEntitySummary { id: string; concept: string; home?: string }
+export interface ModelEntityDetail extends ModelEntitySummary
+{
+    fields: Record<string, unknown>
+    refs: Record<string, string[]>
+}
+export interface ModelQueryResult
+{
+    id: string
+    entities?: ModelEntitySummary[]
+    entity?: ModelEntityDetail
+    references?: { incoming: string[]; outgoing: Record<string, string[]> }
+    definition?: { id: string; home?: string }
+    truncated?: boolean
+    error?: string
+}
+export const SOLUTIONS_TOOL_NAME = 'solutions'
+export const SOLUTIONS_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${SOLUTIONS_TOOL_NAME}`
+// Origin scheme prefix of a dev-environment solution member's folder.
+export const DEV_ENVIRONMENT_ORIGIN_PREFIX = 'dev-environment://'
+// Which read the `solutions` tool runs.
+export enum SolutionsMode
+{
+    Environments = 'environments', List = 'list', Open = 'open', Active = 'active', Describe = 'describe', Metamodel = 'metamodel',
+}
+// solutions payloads. `ref` resolves an open member (describe/metamodel); `environment`
+// and `source` narrow the environment-discovery modes.
+export interface SolutionsRequest { id: string; mode: SolutionsMode; ref?: string; environment?: string; source?: string }
+export interface OpenSolutionSummary { name: string; folder: string; origin: 'local' | 'dev-environment' }
+export interface SolutionDescribe
+{
+    name: string
+    origin: string
+    members: { name: string; folder: string }[]
+    metaModels?: string[]
+    libraries?: string[]
+    buildState?: string
+}
+export interface MetamodelConcept
+{
+    id: string
+    fields: { name: string; type: string; cardinality: string }[]
+    relationships: { name: string; targets: string[]; cardinality: string }[]
+}
+export interface SolutionsResult
+{
+    id: string
+    environments?: string[]
+    solutions?: string[]
+    open?: OpenSolutionSummary[]
+    active?: OpenSolutionSummary | null
+    describe?: SolutionDescribe
+    metamodel?: MetamodelConcept[]
+    truncated?: boolean
+    error?: string
+}
+// Which local diagnostic the `diagnostics` tool runs.
+export enum DiagnosticsMode
+{
+    Refresh = 'refresh',
+    Problems = 'problems',
+}
 export const GET_SKILL_CONTEXT_TOOL_NAME = 'get_skill_context'
 export const GET_SKILL_CONTEXT_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${GET_SKILL_CONTEXT_TOOL_NAME}`
 // The headless CLI's permission hook, passed as --permission-prompt-tool. Unlike
@@ -219,6 +320,9 @@ export interface QuestionEvent       { Kind: AgentEventKind.Question; Request: Q
 export interface RefreshProjectEvent { Kind: AgentEventKind.RefreshProject; Request: RefreshProjectRequest }
 export interface CreateProjectEvent  { Kind: AgentEventKind.CreateProject; Request: CreateProjectRequest }
 export interface GetProblemsEvent    { Kind: AgentEventKind.GetProblems; Request: GetProblemsRequest }
+export interface FilesEvent          { Kind: AgentEventKind.Files; Request: FilesRequest }
+export interface ModelQueryEvent     { Kind: AgentEventKind.ModelQuery; Request: ModelQueryRequest }
+export interface SolutionsEvent      { Kind: AgentEventKind.Solutions; Request: SolutionsRequest }
 export interface ToolApprovalEvent   { Kind: AgentEventKind.ToolApproval; Request: ToolApprovalRequest }
 export interface ProposedModelPatchEvent { Kind: AgentEventKind.ProposedModelPatch; Request: ProposedModelPatchRequest }
 export interface TurnCompleteEvent   { Kind: AgentEventKind.TurnComplete }
@@ -234,6 +338,9 @@ export type AgentEvent =
     | RefreshProjectEvent
     | CreateProjectEvent
     | GetProblemsEvent
+    | FilesEvent
+    | ModelQueryEvent
+    | SolutionsEvent
     | ToolApprovalEvent
     | ProposedModelPatchEvent
     | TurnCompleteEvent
@@ -279,6 +386,12 @@ export interface IAgentApi
     createProjectResult(result: CreateProjectResult): Promise<void>;
     // The renderer's problems list for a pending get_problems tool call.
     getProblemsResult(result: GetProblemsResult): Promise<void>;
+    // The renderer's outcome for a pending files tool call.
+    filesResult(result: FilesResult): Promise<void>;
+    // The renderer's answer for a pending model query.
+    modelQueryResult(result: ModelQueryResult): Promise<void>;
+    // The renderer's answer for a pending solutions query.
+    solutionsResult(result: SolutionsResult): Promise<void>;
     // Reply to a pending tool-approval card; unblocks the approve_tool hook.
     answerToolApproval(answer: ToolApprovalAnswer): Promise<void>;
     // Read the persistent approval rules for a project (settings surface).

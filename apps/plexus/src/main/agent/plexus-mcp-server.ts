@@ -31,9 +31,20 @@ import {
     APPROVE_TOOL_NAME,
     ASK_TOOL_NAME,
     CREATE_PROJECT_TOOL_NAME,
+    DIAGNOSTICS_TOOL_NAME,
+    DiagnosticsMode,
+    FILES_TOOL_NAME,
+    FILES_TOOL_QUALIFIED,
+    FilesMode,
     GET_PROBLEMS_TOOL_NAME,
     GET_SKILL_CONTEXT_TOOL_NAME,
     MCP_SERVER_KEY,
+    MODEL_TOOL_NAME,
+    SOLUTIONS_TOOL_NAME,
+    SolutionsMode,
+    type SolutionsRequest,
+    type SolutionsResult,
+    ModelQueryMode,
     ProblemSeverity,
     REFRESH_TOOL_NAME,
     ToolApprovalDecision,
@@ -41,7 +52,11 @@ import {
     type ApprovalRule,
     type CreateProjectPrefill,
     type CreateProjectResult,
+    type FilesRequest,
+    type FilesResult,
     type GetProblemsResult,
+    type ModelQueryRequest,
+    type ModelQueryResult,
     type Question,
     type QuestionAnswer,
     type RefreshProjectResult,
@@ -81,6 +96,9 @@ export class PlexusMcpServer
     private readonly pendingRefresh = new Map<string, (result: RefreshProjectResult) => void>()
     private readonly pendingCreate = new Map<string, (result: CreateProjectResult) => void>()
     private readonly pendingProblems = new Map<string, (result: GetProblemsResult) => void>()
+    private readonly pendingFiles = new Map<string, (result: FilesResult) => void>()
+    private readonly pendingModelQuery = new Map<string, (result: ModelQueryResult) => void>()
+    private readonly pendingSolutions = new Map<string, (result: SolutionsResult) => void>()
     // Pending tool-approval requests, keyed by minted id → a resolver that takes the
     // user's decision (or a timeout-supplied AllowOnce).
     private readonly pendingApprovals = new Map<string, (decision: ToolApprovalDecision) => void>()
@@ -101,6 +119,15 @@ export class PlexusMcpServer
     // Monotonic id source — no Date.now/Math.random (keeps behaviour deterministic
     // and dependency-free).
     private seq = 0
+    private static readonly FilesNoWindow = 'No Plexus window is available to access files.'
+    private static readonly FilesTimeout = 'Timed out waiting for the Plexus UI to complete the file operation.'
+    private static readonly ModelNoWindow = 'No Plexus window is available to query the model.'
+    private static readonly ModelTimeout = 'Timed out waiting for the Plexus UI to answer the model query.'
+    private static readonly SolutionsNoWindow = 'No Plexus window is available to query solutions.'
+    private static readonly SolutionsTimeout = 'Timed out waiting for the Plexus UI to answer the solutions query.'
+    private static readonly ServerClosed = 'Server closed.'
+    private static readonly DenyBehavior = 'deny'
+
     // One transport per MCP session (the CLI initialises once, then reuses it).
     private readonly transports = new Map<string, StreamableHTTPServerTransport>()
 
@@ -262,6 +289,103 @@ export class PlexusMcpServer
         done(result)
     }
 
+    // Deliver the renderer's storage outcome to a blocked files call; no-op if stale.
+    public resolveFiles(result: FilesResult): void
+    {
+        const done = this.pendingFiles.get(result.id)
+        if (done === undefined) return
+        this.pendingFiles.delete(result.id)
+        done(result)
+    }
+
+    // The `files` tool: read/list reply directly; write/move/delete are gated by
+    // requestApproval FIRST (a denial returns an error without emitting a Files event).
+    // Then emit a Files request and await the renderer's outcome, guarded by timeoutMs.
+    public async requestFiles(sessionId: string, req: Omit<FilesRequest, 'id'>): Promise<FilesResult>
+    {
+        const id = `f${(this.seq += 1)}`
+        if (this.sink === undefined) return { id, error: PlexusMcpServer.FilesNoWindow }
+        if (req.mode === FilesMode.Write || req.mode === FilesMode.Move || req.mode === FilesMode.Delete)
+        {
+            const verdict = await this.requestApproval(sessionId, FILES_TOOL_QUALIFIED, req)
+            if (verdict.behavior === PlexusMcpServer.DenyBehavior) return { id, error: verdict.message }
+        }
+        return new Promise<FilesResult>((resolve) =>
+        {
+            const timer = setTimeout(() =>
+            {
+                if (this.pendingFiles.delete(id)) resolve({ id, error: PlexusMcpServer.FilesTimeout })
+            }, this.timeoutMs)
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingFiles.set(id, (result) => { clearTimeout(timer); resolve(result) })
+            this.emit(sessionId, { Kind: AgentEventKind.Files, Request: { ...req, id } })
+        })
+    }
+
+    // Deliver the renderer's model-query outcome to a blocked model call; no-op if stale.
+    public resolveModelQuery(result: ModelQueryResult): void
+    {
+        const done = this.pendingModelQuery.get(result.id)
+        if (done === undefined) return
+        this.pendingModelQuery.delete(result.id)
+        done(result)
+    }
+
+    // Deliver the renderer's solutions outcome to a blocked solutions call; no-op if stale.
+    public resolveSolutions(result: SolutionsResult): void
+    {
+        const done = this.pendingSolutions.get(result.id)
+        if (done === undefined) return
+        this.pendingSolutions.delete(result.id)
+        done(result)
+    }
+
+    // The read-only `solutions` tool: no approval. Emit a Solutions request and await the
+    // renderer's answer, guarded by timeoutMs.
+    public requestSolutions(sessionId: string, req: Omit<SolutionsRequest, 'id'>): Promise<SolutionsResult>
+    {
+        const id = `sl${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, error: PlexusMcpServer.SolutionsNoWindow })
+        return new Promise<SolutionsResult>((resolve) =>
+        {
+            const timer = setTimeout(() =>
+            {
+                if (this.pendingSolutions.delete(id)) resolve({ id, error: PlexusMcpServer.SolutionsTimeout })
+            }, this.timeoutMs)
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingSolutions.set(id, (result) => { clearTimeout(timer); resolve(result) })
+            this.emit(sessionId, { Kind: AgentEventKind.Solutions, Request: { ...req, id } })
+        })
+    }
+
+    // The read-only `model` tool: no approval. Emit a ModelQuery request and await the
+    // renderer's answer, guarded by timeoutMs.
+    public requestModelQuery(sessionId: string, req: Omit<ModelQueryRequest, 'id'>): Promise<ModelQueryResult>
+    {
+        const id = `mq${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, error: PlexusMcpServer.ModelNoWindow })
+        return new Promise<ModelQueryResult>((resolve) =>
+        {
+            const timer = setTimeout(() =>
+            {
+                if (this.pendingModelQuery.delete(id)) resolve({ id, error: PlexusMcpServer.ModelTimeout })
+            }, this.timeoutMs)
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingModelQuery.set(id, (result) => { clearTimeout(timer); resolve(result) })
+            this.emit(sessionId, { Kind: AgentEventKind.ModelQuery, Request: { ...req, id } })
+        })
+    }
+
+    // Dispatch the `diagnostics` tool to the refresh or problems request by mode.
+    public requestDiagnostics(
+        sessionId: string, mode: DiagnosticsMode, path?: string, severity?: ProblemSeverity,
+    ): Promise<RefreshProjectResult | GetProblemsResult>
+    {
+        return mode === DiagnosticsMode.Refresh
+            ? this.requestRefresh(sessionId, path)
+            : this.requestProblems(sessionId, path, severity)
+    }
+
     // Emit a GetProblems request and await the renderer's list. Guarded by the
     // same timeout as refresh (reading diagnostics is fast). No sink (probe /
     // headless) → resolve with an error so the round-trip still completes.
@@ -325,9 +449,12 @@ export class PlexusMcpServer
     {
         // Unblock any in-flight tool call so the CLI doesn't hang on a dead session.
         for (const [id, done] of [...this.pendingAnswers]) { this.pendingAnswers.delete(id); done({}) }
-        for (const [id, done] of [...this.pendingRefresh]) { this.pendingRefresh.delete(id); done({ id, projects: [], error: 'Server closed.' }) }
-        for (const [id, done] of [...this.pendingCreate]) { this.pendingCreate.delete(id); done({ id, created: false, error: 'Server closed.' }) }
-        for (const [id, done] of [...this.pendingProblems]) { this.pendingProblems.delete(id); done({ id, problems: [], errorCount: 0, warningCount: 0, total: 0, truncated: false, error: 'Server closed.' }) }
+        for (const [id, done] of [...this.pendingRefresh]) { this.pendingRefresh.delete(id); done({ id, projects: [], error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingCreate]) { this.pendingCreate.delete(id); done({ id, created: false, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingProblems]) { this.pendingProblems.delete(id); done({ id, problems: [], errorCount: 0, warningCount: 0, total: 0, truncated: false, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingFiles]) { this.pendingFiles.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingModelQuery]) { this.pendingModelQuery.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingSolutions]) { this.pendingSolutions.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingApprovals]) { this.pendingApprovals.delete(id); done(ToolApprovalDecision.AllowOnce) }
         for (const [id, done] of [...this.pendingModelPatches]) { this.pendingModelPatches.delete(id); done({ id, decision: ModelPatchDecision.Reject }) }
         for (const transport of this.transports.values()) await transport.close()
@@ -420,6 +547,101 @@ export class PlexusMcpServer
             async ({ path, severity }) =>
             {
                 const result = await this.requestProblems(sessionId, path, severity)
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            DIAGNOSTICS_TOOL_NAME,
+            {
+                title: 'Refresh the project or read its problems',
+                description:
+                    'Local project diagnostics in one tool. mode "refresh" re-reads files from disk and '
+                    + 'revalidates (optionally scoped by `path`); mode "problems" reads the current '
+                    + 'validation errors/warnings without changing files (optionally scoped by `path` and '
+                    + 'filtered by minimum `severity`). Call refresh first if you just changed files.',
+                inputSchema: {
+                    mode: z.nativeEnum(DiagnosticsMode),
+                    path: z.string().optional(),
+                    severity: z.nativeEnum(ProblemSeverity).optional(),
+                },
+            },
+            async ({ mode, path, severity }) =>
+            {
+                const result = await this.requestDiagnostics(sessionId, mode, path, severity)
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            FILES_TOOL_NAME,
+            {
+                title: 'Read, list, write, move or delete project files',
+                description:
+                    'Origin-agnostic file access to the storage of a solution member (local or dev-environment). '
+                    + '`ref` is the member path; `path` is project-relative (no absolute paths or ".."). '
+                    + 'mode "read" returns file text; "list" returns directory entries (path "" = root); '
+                    + '"write" writes `content`; "move" renames `path` to `to`; "delete" removes `path`. '
+                    + 'write/move/delete ask the user for approval.',
+                inputSchema: {
+                    mode: z.nativeEnum(FilesMode),
+                    ref: z.string(),
+                    path: z.string(),
+                    content: z.string().optional(),
+                    to: z.string().optional(),
+                },
+            },
+            async ({ mode, ref, path, content, to }) =>
+            {
+                const result = await this.requestFiles(sessionId, { mode, ref, path, content, to })
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            SOLUTIONS_TOOL_NAME,
+            {
+                title: 'Inspect open solutions',
+                description:
+                    'Read-only solution queries. mode "active" returns the active solution; "open" lists the open '
+                    + 'solution members (name, folder, origin local|dev-environment); "describe" (needs `ref`, a member '
+                    + 'path) returns its members, base bindings and build state (buildState reflects the shared solution graph, '
+                    + 'solution-global, not a single member); "metamodel" (needs `ref`, an '
+                    + 'architecture project path) lists the meta-model concepts with their fields and relationships. '
+                    + 'Modes "environments" and "list" discover environments and their solutions.',
+                inputSchema: {
+                    mode: z.nativeEnum(SolutionsMode),
+                    ref: z.string().optional(),
+                    environment: z.string().optional(),
+                    source: z.string().optional(),
+                },
+            },
+            async ({ mode, ref, environment, source }) =>
+            {
+                const result = await this.requestSolutions(sessionId, { mode, ref, environment, source })
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            MODEL_TOOL_NAME,
+            {
+                title: 'Query the architecture model',
+                description:
+                    'Read-only queries over an architecture project model, by entity id (no file positions). '
+                    + '`ref` is the project path. mode "entities" lists its own entities (id, concept, '
+                    + 'home file; capped, with `truncated`); "entity" returns the fields and outgoing '
+                    + 'references (needs `entityId`); "references" returns incoming referrers and outgoing refs '
+                    + '(needs `entityId`); "definition" returns the entity home file (needs `entityId`).',
+                inputSchema: {
+                    mode: z.nativeEnum(ModelQueryMode),
+                    ref: z.string(),
+                    entityId: z.string().optional(),
+                },
+            },
+            async ({ mode, ref, entityId }) =>
+            {
+                const result = await this.requestModelQuery(sessionId, { mode, ref, entityId })
                 return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
             },
         )
