@@ -301,6 +301,8 @@ export interface GetProblemsResult
 // tool may run; the user picks one decision. AllowAlways persists a rule (session +
 // per-project); AllowOnce/timeout allow this call only; Deny returns a deny verdict.
 export enum ToolApprovalDecision { AllowOnce = 'allow-once', AllowAlways = 'allow-always', Deny = 'deny' }
+// The user's verdict on a heavy-confirmation card (ConfirmActionCard).
+export enum ConfirmActionDecision { Accept = 'accept', Reject = 'reject' }
 // A remembered approval. `tool` is the tool name (e.g. "Bash"); `prefix` (Bash only)
 // is the leading command family (e.g. "python"), so a rule grants a command family,
 // not all shell access. A prefix-less rule matches any use of that tool.

@@ -15,6 +15,7 @@ import OptionVM from "./services/question-card.js"
 import NewProjectCard from "./services/new-project-card.js"
 import ToolApprovalCard from "./services/approval-card.js"
 import ModelPatchCard from "./services/model-patch-card.js"
+import ConfirmActionCard from "./services/confirm-action-card.js"
 import SessionRecoveryCard from "./services/session-recovery-card.js"
 import ApprovalRuleRow from "./services/approval-rules.js"
 import TemplateGalleryService from "./services/template-gallery-service.js"
@@ -368,6 +369,32 @@ resources AgentChatResources {
                     }
                 }
                 TextBlock [ Text = "Rejected", Visibility = $IsRejected << ToVisibility, Foreground = @Fg2 ]
+            }
+        }
+    }
+
+    // ── heavy-confirmation card ─────────────────────────────────────────────────
+    // A consequential MCP action awaiting the user's say-so: title + detail, the
+    // consequence flagged as a warning, Accept/Reject while pending, then the result.
+    DataTemplate [ DataType = ConfirmActionCard ] {
+        Border [ Stroke = Pen [ Brush = @Border ], CornerRadius = 10,
+                 Fill = @Bg2, Padding = (12,10,12,12), Margin = (0,4,20,4), ClipToBounds = true ] {
+            StackPanel [ Orientation = Vertical ] {
+                TextBlock [ Text = $Title, Foreground = @Fg1, Style = @Body, TextWrapping = Wrap ]
+                TextBlock [ Text = $Detail, Foreground = @Fg2, TextWrapping = Wrap, Margin = (0,4,0,0) ]
+                TextBlock [ Text = $Consequence, Foreground = @StateDanger, TextWrapping = Wrap, Margin = (0,6,0,0) ]
+                StackPanel [ Orientation = Horizontal, Margin = (0,10,0,0), Visibility = $IsPending << ToVisibility ] {
+                    PanelButton [ Command = $AcceptCommand, Template = @CompactButton, Margin = (0,0,6,0) ] {
+                        TextBlock [ Text = "Accept", TextWrapping = Wrap ]
+                    }
+                    PanelButton [ Command = $RejectCommand, Template = @CompactButton ] {
+                        TextBlock [ Text = "Reject", TextWrapping = Wrap ]
+                    }
+                }
+                TextBlock [ Text = $ResultText, Visibility = $IsDone << ToVisibility, Foreground = @Fg2,
+                            TextWrapping = Wrap, Margin = (0,10,0,0) ]
+                TextBlock [ Text = "Rejected", Visibility = $IsRejected << ToVisibility, Foreground = @Fg2,
+                            Margin = (0,10,0,0) ]
             }
         }
     }
