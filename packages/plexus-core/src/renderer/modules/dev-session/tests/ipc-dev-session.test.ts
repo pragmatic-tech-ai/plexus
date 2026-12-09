@@ -103,6 +103,7 @@ class BridgeSamples
 {
     public static readonly Requests: ReadonlyArray<readonly [string, unknown[]]> = [
         ['ListSolutions', []],
+        ['CreateSolution', [{ Name: 'alpha' }]],
         ['ActiveSolution', []],
         ['CompletionsAt', ['u', { line: 1, character: 2 }]],
         ['HoverAt', ['u', { line: 1, character: 2 }]],

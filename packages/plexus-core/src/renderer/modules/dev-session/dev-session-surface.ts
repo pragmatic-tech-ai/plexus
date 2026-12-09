@@ -3,7 +3,8 @@ import type { RelayReply } from '../../../shared/account-api.js'
 
 // The held develop session's language / model / solution requests: the PragmaticClient methods the
 // environment's solution services are driven through, named and typed by the client itself.
-type RelayedRequest = 'ListSolutions'
+type RelayedRequest = 'CreateSolution'
+    | 'ListSolutions'
     | 'ActiveSolution'
     | 'CompletionsAt'
     | 'HoverAt'

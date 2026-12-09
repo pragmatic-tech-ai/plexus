@@ -36,6 +36,7 @@ export class DevSessionIpc
             host.Session.Rename(DevSessionIpc.Text(from), DevSessionIpc.Text(to))))
         ipc.handle(DevSessionChannel.List, (_e, path: unknown) => RelayWire.Capture(async () => [...await host.Session.List(DevSessionIpc.Text(path))]))
         ipc.handle(DevSessionChannel.SelectAuthoring, (_e, solutionId: unknown) => RelayWire.Capture(async () => host.Session.SelectAuthoring(DevSessionIpc.Text(solutionId))))
+        ipc.handle(DevSessionChannel.CreateSolution, (_e, params: unknown) => RelayWire.Capture(async () => host.Session.CreateSolution(DevSessionIpc.Obj(params))))
         ipc.handle(DevSessionChannel.ListSolutions, (_e) => RelayWire.Capture(async () => host.Session.ListSolutions()))
         ipc.handle(DevSessionChannel.ActiveSolution, (_e) => RelayWire.Capture(async () => host.Session.ActiveSolution()))
         ipc.handle(DevSessionChannel.CompletionsAt, (_e, uri: unknown, position: unknown) => RelayWire.Capture(async () => host.Session.CompletionsAt(DevSessionIpc.Text(uri), DevSessionIpc.Obj(position))))

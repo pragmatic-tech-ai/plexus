@@ -94,6 +94,11 @@ export class IpcDevSession implements IDevStorageSession, DevSessionRequests, ID
         return RelayWire.Unwrap(await this.bridge.SelectAuthoring(solutionId))
     }
 
+    public async CreateSolution(...args: Parameters<DevSessionRequests['CreateSolution']>): ReturnType<DevSessionRequests['CreateSolution']>
+    {
+        return RelayWire.Unwrap(await this.bridge.CreateSolution(...args))
+    }
+
     public async ListSolutions(...args: Parameters<DevSessionRequests['ListSolutions']>): ReturnType<DevSessionRequests['ListSolutions']>
     {
         return RelayWire.Unwrap(await this.bridge.ListSolutions(...args))

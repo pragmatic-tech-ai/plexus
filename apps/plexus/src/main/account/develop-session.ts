@@ -132,6 +132,11 @@ export class DevelopSession implements IDevStorageSession, DevSessionRequests, I
         return this.serializer.Run(() => this.client.SelectAuthoring({ SolutionId: solutionId }))
     }
 
+    public CreateSolution(...args: Parameters<DevSessionRequests['CreateSolution']>): ReturnType<DevSessionRequests['CreateSolution']>
+    {
+        return this.serializer.Run(() => this.client.CreateSolution(...args))
+    }
+
     public ListSolutions(...args: Parameters<DevSessionRequests['ListSolutions']>): ReturnType<DevSessionRequests['ListSolutions']>
     {
         return this.serializer.Run(() => this.client.ListSolutions(...args))

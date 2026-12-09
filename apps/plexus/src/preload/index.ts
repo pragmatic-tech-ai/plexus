@@ -221,6 +221,7 @@ const devSession: IDevSessionBridge = {
     return () => { ipcRenderer.removeListener(DevSessionChannel.Diagnostics, listener) }
   },
   SelectAuthoring: (...args: unknown[]) => RelayBridge.Call(DevSessionChannel.SelectAuthoring, ...args),
+  CreateSolution: (...args: unknown[]) => RelayBridge.Call(DevSessionChannel.CreateSolution, ...args),
   ListSolutions: (...args: unknown[]) => RelayBridge.Call(DevSessionChannel.ListSolutions, ...args),
   ActiveSolution: (...args: unknown[]) => RelayBridge.Call(DevSessionChannel.ActiveSolution, ...args),
   CompletionsAt: (...args: unknown[]) => RelayBridge.Call(DevSessionChannel.CompletionsAt, ...args),

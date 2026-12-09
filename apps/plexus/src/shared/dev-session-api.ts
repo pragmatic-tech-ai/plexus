@@ -27,6 +27,7 @@ export enum DevSessionChannel
     Diagnostics = 'dev-session:diagnostics',
     // Language / model / solution requests answered by the held session.
     SelectAuthoring = 'dev-session:select-authoring',
+    CreateSolution = 'dev-session:create-solution',
     ListSolutions = 'dev-session:list-solutions',
     ActiveSolution = 'dev-session:active-solution',
     CompletionsAt = 'dev-session:completions-at',
