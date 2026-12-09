@@ -4,6 +4,7 @@ import { MetaKind, Cardinality } from '@pragmatic-tech-ai/todl'
 import { SolutionsInfoService } from '../solutions-info-service.js'
 import { ArchitectureModelService } from '../../../modules/architecture-projects/services/architecture-model-service.js'
 import { FakeSolutionManager } from '../../solution/tests/fake-solution-manager.js'
+import { AccountErrorKind, TargetSource, TargetStatus, type AccountTargets, type TargetRef } from '@pragmatic-tech-ai/plexus-core/shared/account-api.js'
 import {
     AgentEventKind, SolutionsMode,
     type AgentEvent, type SolutionsRequest, type SolutionsResult, type TaggedAgentEvent,
@@ -30,6 +31,9 @@ class SolutionsHarness
     public readonly provider = new ServiceProvider()
     public readonly results: SolutionsResult[] = []
     public readonly manager = new FakeSolutionManager()
+    public readonly listed: TargetRef[] = []
+    public targetsReply: unknown = { Ok: true, Value: { Contribute: [], Publish: [], Develop: [] } satisfies AccountTargets }
+    public listReply: unknown = { Ok: true, Value: ['S1', 'S2'] }
     private handler: ((m: TaggedAgentEvent) => void) | undefined
 
     constructor(projectType = 'architecture', concepts?: string[])
@@ -39,6 +43,8 @@ class SolutionsHarness
                 onEvent: (h: (m: TaggedAgentEvent) => void) => { this.handler = h; return () => { this.handler = undefined } },
                 solutionsResult: (r: SolutionsResult) => { this.results.push(r); return Promise.resolve() },
             },
+            account: { Targets: () => Promise.resolve(this.targetsReply) },
+            envSolutions: { ListSolutions: (t: TargetRef) => { this.listed.push(t); return Promise.resolve(this.listReply) } },
         }
         this.manager.AddResolved({ RootPath: '/p/a', Name: 'A', Type: projectType })
         this.manager.AddResolved({ RootPath: 'dev-environment://env1/b', Name: 'B', Type: projectType })
@@ -56,6 +62,15 @@ class SolutionsHarness
         this.handler?.({ SessionId: '', Event: event })
         await SolutionsHarness.Settle()
         return this.results[0]!
+    }
+}
+
+class DevTargets
+{
+    public static Of(...targets: Array<[string, TargetSource]>): unknown
+    {
+        const Develop = targets.map(([Name, Source]) => ({ Id: `${Source}:${Name}`, Name, Status: TargetStatus.Running, Source }))
+        return { Ok: true, Value: { Contribute: [], Publish: [], Develop } }
     }
 }
 
@@ -154,8 +169,66 @@ describe('SolutionsInfoService', () => {
         expect(r.error).toMatch(/not an architecture model/i)
     })
 
-    test('environment-discovery modes reply not implemented, no hang', async () => {
-        const r = await new SolutionsHarness().Ask({ mode: SolutionsMode.Environments })
-        expect(r.error).toMatch(/not implemented/i)
+    test('environments returns the Develop target names', async () => {
+        const h = new SolutionsHarness()
+        h.targetsReply = DevTargets.Of(['dev1', TargetSource.Console], ['dev2', TargetSource.Platform])
+        const r = await h.Ask({ mode: SolutionsMode.Environments })
+        expect(r.environments).toEqual(['dev1', 'dev2'])
+    })
+
+    test('environments falls back to Contribute when Develop is absent', async () => {
+        const h = new SolutionsHarness()
+        h.targetsReply = { Ok: true, Value: { Contribute: [{ Id: 'c', Name: 'c1', Status: TargetStatus.Running, Source: TargetSource.Console }], Publish: [] } }
+        const r = await h.Ask({ mode: SolutionsMode.Environments })
+        expect(r.environments).toEqual(['c1'])
+    })
+
+    test('environments replies a clean error when signed out', async () => {
+        const h = new SolutionsHarness()
+        h.targetsReply = { Ok: false, Error: { Kind: AccountErrorKind.SignedOut } }
+        const r = await h.Ask({ mode: SolutionsMode.Environments })
+        expect(r.error).toMatch(/signed out/i)
+        expect(r.environments).toBeUndefined()
+    })
+
+    test('list returns solution names for the given environment and source', async () => {
+        const h = new SolutionsHarness()
+        const r = await h.Ask({ mode: SolutionsMode.List, environment: 'dev1', source: 'platform' })
+        expect(r.solutions).toEqual(['S1', 'S2'])
+        expect(h.listed).toEqual([{ Name: 'dev1', Source: TargetSource.Platform }])
+    })
+
+    test('list defaults the source to the develop target with that name', async () => {
+        const h = new SolutionsHarness()
+        h.targetsReply = DevTargets.Of(['dev2', TargetSource.Platform])
+        await h.Ask({ mode: SolutionsMode.List, environment: 'dev2' })
+        expect(h.listed).toEqual([{ Name: 'dev2', Source: TargetSource.Platform }])
+    })
+
+    test('list defaults the source to console when the environment is unknown', async () => {
+        const h = new SolutionsHarness()
+        h.targetsReply = { Ok: false, Error: { Kind: AccountErrorKind.SignedOut } }
+        await h.Ask({ mode: SolutionsMode.List, environment: 'x' })
+        expect(h.listed).toEqual([{ Name: 'x', Source: TargetSource.Console }])
+    })
+
+    test('list without an environment replies with an error', async () => {
+        const r = await new SolutionsHarness().Ask({ mode: SolutionsMode.List })
+        expect(r.error).toMatch(/environment/)
+    })
+
+    test('list with an unknown source replies with an error', async () => {
+        const h = new SolutionsHarness()
+        const r = await h.Ask({ mode: SolutionsMode.List, environment: 'e', source: 'bogus' })
+        expect(r.error).toMatch(/source/i)
+        expect(h.listed).toEqual([])
+    })
+
+    test('list replies the relay sentence on a relay error', async () => {
+        const h = new SolutionsHarness()
+        h.listReply = { Ok: false, Error: { Message: 'Environment not reachable.' } }
+        const r = await h.Ask({ mode: SolutionsMode.List, environment: 'e', source: 'console' })
+        expect(r.error).toBe('Environment not reachable.')
+        expect(r.solutions).toBeUndefined()
     })
 })
