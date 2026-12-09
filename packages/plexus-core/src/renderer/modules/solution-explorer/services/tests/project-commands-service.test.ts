@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { ServiceProvider } from '@pragmatic-tech-ai/mural/runtime'
 import { DialogService } from '@pragmatic-tech-ai/mural/framework'
 import { Observable } from '@pragmatic-tech-ai/todl-runtime'
+import { PROJECT_MANIFEST_FILENAME } from '@pragmatic-tech-ai/todl'
 import { PublishedBasesKey } from '../../../../projects/index.js'
 import { SolutionManagerService, Solution } from '@pragmatic-tech-ai/todl'
 import { OpenProjectsStore } from '../../../../projects/open-projects-store.js'
@@ -58,8 +59,108 @@ class FakeAccount
     public async Targets(): Promise<AccountTargets> { return this.targets }
 }
 
+// A solution storage double: a flat path -> content map, recording every Exists probe.
+class FakeMemoryStorage
+{
+    public readonly Files = new Map<string, string>()
+    public readonly ExistsProbes: string[] = []
+    public get Root(): string { return 'remote://sol' }
+    public async Exists(path: string): Promise<boolean> { this.ExistsProbes.push(path); return this.Files.has(path) }
+    public async WriteText(path: string, content: string): Promise<void> { this.Files.set(path, content) }
+    public async CreateDirectory(_path: string): Promise<void> {}
+}
+
+// The create-project harness: a titled active solution over a fake (remote-shaped) storage, a fake
+// project factory that writes a manifest into whatever storage it is handed, and a local storage
+// registry that records every CreateStorage / explicit-backend Create. Observe WHERE the project lands.
+class CreateHarness
+{
+    public readonly Provider = new ServiceProvider()
+    public readonly Remote = new FakeMemoryStorage()
+    public readonly LocalCreated: string[] = []
+    public readonly ExplicitBackendCreates: string[] = []
+    public readonly LocalOpened: string[] = []
+    public readonly Solution: object
+
+    public constructor(remoteOrigin: boolean)
+    {
+        const remote = this.Remote
+        this.Solution = {
+            HasLocation: true,
+            Storage: remote,
+            AddMember: (name: string, type: string) => ({ Ref: { path: name, type }, IsResolved: false, Storage: undefined as unknown }),
+            OpenOne: async (member: { IsResolved: boolean }) => { member.IsResolved = true },
+        }
+        const manager = {
+            ActiveSolution: this.Solution,
+            Save: async () => {},
+            OpenProject: async (folder: string) => { this.LocalOpened.push(folder); return { IsResolved: true, Ref: { path: folder }, Storage: undefined } },
+        }
+        const storages = {
+            CreateStorage: (loc: string) => { this.LocalCreated.push(loc); return { Exists: async () => false, CreateDirectory: async () => {}, WriteText: async () => {} } },
+            Create: (id: string) => { this.ExplicitBackendCreates.push(id); return { Exists: async () => false } },
+        }
+        const factory = { createProject: async (storage: { WriteText(p: string, c: string): Promise<void> }) => { await storage.WriteText(PROJECT_MANIFEST_FILENAME, '{}') } }
+        this.Provider.registerInstance(SolutionServices.Key, { Storage: storages, Manager: manager } as unknown as ISolutionServices)
+        this.Provider.registerInstance(SolutionManagerService.Key, manager as never)
+        this.Provider.registerInstance(SolutionManagerService.StorageRegistryKey, storages as never)
+        this.Provider.registerInstance(SolutionManagerService.ProjectFactoryRegistryKey, { factoryFor: () => factory } as never)
+        this.Provider.registerInstance(OpenProjectsStore.Key, { List: async () => [], Add: async () => {}, Remove: async () => {} } as never)
+        this.Provider.registerInstance(RecentProjectsService.Key, { Add: async () => {} } as never)
+        const origins = new SolutionOriginRegistry()
+        if (remoteOrigin) origins.Register(this.Solution as never, { Name: 'prod', Source: TargetSource.Console }, 'billing')
+        this.Provider.registerInstance(SolutionOriginRegistry.Key, origins)
+    }
+
+    public Service(): ProjectCommandsService { return new ProjectCommandsService(this.Provider) }
+}
+
 describe('ProjectCommandsService', () =>
 {
+    it('CreateProject into a remote-origin active solution calls the engine with no location', async () =>
+    {
+        const h = new CreateHarness(true)
+        const outcome = await h.Service().CreateProject({ type: 'architecture', name: 'p', location: '/ignored/local' })
+        expect(outcome.created).toBe(true)
+        // Created inside the solution's own remote store, scoped by name; never via a local folder.
+        expect(h.Remote.Files.has(`p/${PROJECT_MANIFEST_FILENAME}`)).toBe(true)
+        expect(h.LocalCreated).toEqual([])
+        expect(h.LocalOpened).toEqual([])
+        expect(h.ExplicitBackendCreates).toEqual([])
+    })
+
+    it('CreateProject local still passes the chosen location', async () =>
+    {
+        const h = new CreateHarness(false)
+        const outcome = await h.Service().CreateProject({ type: 'architecture', name: 'p', location: '/work' })
+        expect(outcome.created).toBe(true)
+        expect(h.LocalOpened).toEqual(['/work/p'])
+        expect(h.LocalCreated).toContain('/work/p')
+        expect(h.Remote.Files.size).toBe(0)
+    })
+
+    it("ValidateNewProject uses the active solution's remote storage for a remote solution", async () =>
+    {
+        const h = new CreateHarness(true)
+        const error = await (h.Service() as never as { ValidateNewProject(r: unknown): Promise<string | null> })
+            .ValidateNewProject({ type: 'architecture', name: ' p ', location: '/ignored/local' })
+        expect(error).toBeNull()
+        expect(h.Remote.ExistsProbes).toEqual([`p/${PROJECT_MANIFEST_FILENAME}`])
+        expect(h.ExplicitBackendCreates).toEqual([])
+        expect(h.LocalCreated).toEqual([])
+    })
+
+    it('ValidateNewProject flags an existing remote member name', async () =>
+    {
+        const h = new CreateHarness(true)
+        h.Remote.Files.set(`p/${PROJECT_MANIFEST_FILENAME}`, '{}')
+        const outcome = await h.Service().CreateProject({ type: 'architecture', name: 'p', location: '/ignored/local' })
+        expect(outcome.created).toBe(false)
+        expect(outcome.error).toBe('That folder already contains a project.')
+        // Only the validation probe ran: the engine was never reached.
+        expect(h.Remote.ExistsProbes).toEqual([`p/${PROJECT_MANIFEST_FILENAME}`])
+    })
+
     it('exposes the Open / New project commands the command bar binds to', () =>
     {
         const svc = new ProjectCommandsService(new ServiceProvider())
@@ -87,7 +188,8 @@ describe('ProjectCommandsService', () =>
     it('CreateProject refuses a folder that already holds a project (no engine call)', async () =>
     {
         const provider = new ServiceProvider()
-        provider.registerInstance(SolutionServices.Key, { Storage: { Create: () => ({ Exists: async () => true }) } } as unknown as ISolutionServices)
+        provider.registerInstance(SolutionServices.Key, { Storage: { CreateStorage: () => ({ Exists: async () => true }) } } as unknown as ISolutionServices)
+        provider.registerInstance(SolutionManagerService.Key, new FakeSolutionManager() as never)
         provider.registerInstance(PublishedBasesKey, { ListMetaModels: async () => [], ListLibraries: async () => [] } as never)
         const svc = new ProjectCommandsService(provider)
         const outcome = await svc.CreateProject({ type: 'architecture', name: 'p', location: '/work' })

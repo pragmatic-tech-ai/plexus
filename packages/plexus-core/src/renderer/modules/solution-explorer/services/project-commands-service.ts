@@ -21,7 +21,8 @@ import { OpenProjectDialogModel, type OpenProjectResult } from '../../../project
 import { FileSystemService, StorageService } from '../../storage/index.js'
 import { DevEnvironmentLocation } from '../../storage/dev-environment-location.js'
 import { SolutionServices } from '../../solution-seams/index.js'
-import { SolutionManagerService, type SolutionMember } from '@pragmatic-tech-ai/todl'
+import { SolutionManagerService, type Solution, type SolutionMember } from '@pragmatic-tech-ai/todl'
+import { ScopedStorage } from '@pragmatic-tech-ai/todl-runtime'
 import type { AccountTargets, TargetRef } from '../../../../shared/account-api.js'
 import type { IContentMutations } from './content-mutations.js'
 import { SolutionWorkspaceService } from './solution-workspace-service.js'
@@ -72,6 +73,7 @@ export class ProjectCommandsService extends ServiceBase
     private static readonly OpenNoFactoryMessage = 'No factory is registered for that project type.'
     private static readonly OpenFailedMessage = 'The project could not be opened.'
     private static readonly CreateInvalidMessage = 'Could not create the project in that location.'
+    private static readonly NoActiveSolutionMessage = 'There is no open solution to create the project in.'
     private static readonly CreateUnresolvedMessage = 'The project was created but did not open.'
     private static readonly UnixSeparator = '/'
     private static readonly WindowsSeparator = '\\'
@@ -314,12 +316,15 @@ export class ProjectCommandsService extends ServiceBase
     {
         const error = await this.ValidateNewProject(data)
         if (error !== null) return { created: false, error }
-        const outcome = await this.projects.CreateProject({
+        const base = {
             type: data.type as never,
             name: data.name.trim(),
-            location: data.location,
             bindings: { metaModels: data.metaModels, libraries: data.libraries },
-        })
+        }
+        // A remote-origin active solution: omit `location` so the engine creates the member INSIDE the
+        // solution's own storage (the local folder is meaningless there).
+        const spec = this.RemoteActiveSolution() !== undefined ? base : { ...base, location: data.location }
+        const outcome = await this.projects.CreateProject(spec)
         if (!outcome.created) return { created: false, error: ProjectCommandsService.CreateErrorMessage(outcome.error) }
         return { created: true, folder: outcome.folder, name: outcome.name, type: data.type }
     }
@@ -376,10 +381,23 @@ export class ProjectCommandsService extends ServiceBase
     // (location/name), not the chosen parent location.
     private async ValidateNewProject(result: NewProjectResult): Promise<string | null>
     {
-        const folder = ProjectCommandsService.JoinPath(result.location, result.name.trim())
-        const storage = this.storageRegistry.Create(StorageService.DefaultBackendId, folder)
+        const name = result.name.trim()
+        const remote = this.RemoteActiveSolution()
+        const storage = remote !== undefined
+            ? ScopedStorage.Of(remote.Storage!, name)
+            : this.storageRegistry.CreateStorage(ProjectCommandsService.JoinPath(result.location, name))
         if (await storage.Exists(PROJECT_MANIFEST_FILENAME)) return ProjectCommandsService.FolderHasProject
         return null
+    }
+
+    // The active solution when it was opened from a dev environment (remote origin), else undefined.
+    // The origin registry may be absent in a headless provider, which reads as local.
+    private RemoteActiveSolution(): Solution | undefined
+    {
+        const solution = this.Provider.getRequired(SolutionManagerService.Key).ActiveSolution
+        if (solution === undefined) return undefined
+        const origin = this.Provider.get(SolutionOriginRegistry.Key)?.Get(solution)
+        return origin !== undefined ? solution : undefined
     }
 
     // Join an ABSOLUTE OS location with a subfolder name using the location's own separator
@@ -404,6 +422,7 @@ export class ProjectCommandsService extends ServiceBase
         if (error === CreateError.FolderHasManifest) return ProjectCommandsService.FolderHasProject
         if (error === CreateError.NoFactory) return ProjectCommandsService.NoFactoryMessage
         if (error === CreateError.Unresolved) return ProjectCommandsService.CreateUnresolvedMessage
+        if (error === CreateError.NoActiveSolution) return ProjectCommandsService.NoActiveSolutionMessage
         return ProjectCommandsService.CreateInvalidMessage
     }
 
