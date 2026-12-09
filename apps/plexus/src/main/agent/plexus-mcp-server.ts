@@ -40,6 +40,10 @@ import {
     GET_SKILL_CONTEXT_TOOL_NAME,
     MCP_SERVER_KEY,
     MODEL_TOOL_NAME,
+    SOLUTIONS_TOOL_NAME,
+    SolutionsMode,
+    type SolutionsRequest,
+    type SolutionsResult,
     ModelQueryMode,
     ProblemSeverity,
     REFRESH_TOOL_NAME,
@@ -94,6 +98,7 @@ export class PlexusMcpServer
     private readonly pendingProblems = new Map<string, (result: GetProblemsResult) => void>()
     private readonly pendingFiles = new Map<string, (result: FilesResult) => void>()
     private readonly pendingModelQuery = new Map<string, (result: ModelQueryResult) => void>()
+    private readonly pendingSolutions = new Map<string, (result: SolutionsResult) => void>()
     // Pending tool-approval requests, keyed by minted id → a resolver that takes the
     // user's decision (or a timeout-supplied AllowOnce).
     private readonly pendingApprovals = new Map<string, (decision: ToolApprovalDecision) => void>()
@@ -120,6 +125,9 @@ export class PlexusMcpServer
     private static readonly ModelNoWindow = 'No Plexus window is available to query the model.'
     private static readonly ModelTimeout = 'Timed out waiting for the Plexus UI to answer the model query.'
     private static readonly ModelClosed = 'Server closed.'
+    private static readonly SolutionsNoWindow = 'No Plexus window is available to query solutions.'
+    private static readonly SolutionsTimeout = 'Timed out waiting for the Plexus UI to answer the solutions query.'
+    private static readonly SolutionsClosed = 'Server closed.'
     private static readonly DenyBehavior = 'deny'
 
     // One transport per MCP session (the CLI initialises once, then reuses it).
@@ -325,6 +333,33 @@ export class PlexusMcpServer
         done(result)
     }
 
+    // Deliver the renderer's solutions outcome to a blocked solutions call; no-op if stale.
+    public resolveSolutions(result: SolutionsResult): void
+    {
+        const done = this.pendingSolutions.get(result.id)
+        if (done === undefined) return
+        this.pendingSolutions.delete(result.id)
+        done(result)
+    }
+
+    // The read-only `solutions` tool: no approval. Emit a Solutions request and await the
+    // renderer's answer, guarded by timeoutMs.
+    public requestSolutions(sessionId: string, req: Omit<SolutionsRequest, 'id'>): Promise<SolutionsResult>
+    {
+        const id = `sl${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, error: PlexusMcpServer.SolutionsNoWindow })
+        return new Promise<SolutionsResult>((resolve) =>
+        {
+            const timer = setTimeout(() =>
+            {
+                if (this.pendingSolutions.delete(id)) resolve({ id, error: PlexusMcpServer.SolutionsTimeout })
+            }, this.timeoutMs)
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingSolutions.set(id, (result) => { clearTimeout(timer); resolve(result) })
+            this.emit(sessionId, { Kind: AgentEventKind.Solutions, Request: { ...req, id } })
+        })
+    }
+
     // The read-only `model` tool: no approval. Emit a ModelQuery request and await the
     // renderer's answer, guarded by timeoutMs.
     public requestModelQuery(sessionId: string, req: Omit<ModelQueryRequest, 'id'>): Promise<ModelQueryResult>
@@ -421,6 +456,7 @@ export class PlexusMcpServer
         for (const [id, done] of [...this.pendingProblems]) { this.pendingProblems.delete(id); done({ id, problems: [], errorCount: 0, warningCount: 0, total: 0, truncated: false, error: 'Server closed.' }) }
         for (const [id, done] of [...this.pendingFiles]) { this.pendingFiles.delete(id); done({ id, error: PlexusMcpServer.FilesClosed }) }
         for (const [id, done] of [...this.pendingModelQuery]) { this.pendingModelQuery.delete(id); done({ id, error: PlexusMcpServer.ModelClosed }) }
+        for (const [id, done] of [...this.pendingSolutions]) { this.pendingSolutions.delete(id); done({ id, error: PlexusMcpServer.SolutionsClosed }) }
         for (const [id, done] of [...this.pendingApprovals]) { this.pendingApprovals.delete(id); done(ToolApprovalDecision.AllowOnce) }
         for (const [id, done] of [...this.pendingModelPatches]) { this.pendingModelPatches.delete(id); done({ id, decision: ModelPatchDecision.Reject }) }
         for (const transport of this.transports.values()) await transport.close()
@@ -560,6 +596,30 @@ export class PlexusMcpServer
             async ({ mode, ref, path, content, to }) =>
             {
                 const result = await this.requestFiles(sessionId, { mode, ref, path, content, to })
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            SOLUTIONS_TOOL_NAME,
+            {
+                title: 'Inspect open solutions',
+                description:
+                    'Read-only solution queries. mode "active" returns the active solution; "open" lists the open '
+                    + 'solution members (name, folder, origin local|dev-environment); "describe" (needs `ref`, a member '
+                    + 'path) returns its members, base bindings and build state; "metamodel" (needs `ref`, an '
+                    + 'architecture project path) lists the meta-model concepts with their fields and relationships. '
+                    + 'Modes "environments" and "list" discover environments and their solutions.',
+                inputSchema: {
+                    mode: z.nativeEnum(SolutionsMode),
+                    ref: z.string().optional(),
+                    environment: z.string().optional(),
+                    source: z.string().optional(),
+                },
+            },
+            async ({ mode, ref, environment, source }) =>
+            {
+                const result = await this.requestSolutions(sessionId, { mode, ref, environment, source })
                 return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
             },
         )

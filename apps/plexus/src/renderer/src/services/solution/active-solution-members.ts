@@ -8,7 +8,7 @@
 // type, load failure) are skipped on read; their later resolution re-notifies.
 import type { IStorage } from '@pragmatic-tech-ai/todl-runtime'
 import type { IServiceProvider } from '@pragmatic-tech-ai/mural/runtime'
-import type { IManager, SolutionMember } from '@pragmatic-tech-ai/todl'
+import type { IManager, Solution, SolutionMember } from '@pragmatic-tech-ai/todl'
 import { SolutionServices } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-seams'
 import type { Project } from '@pragmatic-tech-ai/plexus-core/renderer/projects/project.js'
 
@@ -45,6 +45,12 @@ export class ActiveSolutionMembers
     public static From(provider: IServiceProvider): ActiveSolutionMembers
     {
         return new ActiveSolutionMembers(provider.getRequired(SolutionServices.Key).Manager)
+    }
+
+    // The active solution itself, or undefined when none is open.
+    public Active(): Solution | undefined
+    {
+        return this.manager?.ActiveSolution
     }
 
     // Every resolved member of the active solution, in Members order.

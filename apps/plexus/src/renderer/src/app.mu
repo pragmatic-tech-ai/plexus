@@ -268,6 +268,7 @@ import BoardViewpointsEditor from "./modules/architecture-projects/services/boar
 import DiagnosticsService from "@pragmatic-tech-ai/plexus-core/renderer/diagnostics/diagnostics-service.js"
 import WorkspaceRefreshService from "./services/workspace/workspace-refresh-service.js"
 import FilesService from "./services/workspace/files-service.js"
+import SolutionsInfoService from "./services/workspace/solutions-info-service.js"
 import FileWatchService from "./services/file-watch/file-watch-service.js"
 import EditorReloadService from "./services/file-watch/editor-reload-service.js"
 import ProjectRescanService from "./services/file-watch/project-rescan-service.js"
@@ -513,6 +514,9 @@ Application [ Theme = Pragmatic, Scheme = PragmaticDark ] {
         // Agent `files` tool: subscribes to the agent event stream and services
         // read/list/write/move/delete on solution members. Eagerly resolved in main.js.
         FilesService
+        // Agent `solutions` tool: active/open/describe/metamodel reads over the open
+        // solution. Eagerly resolved in main.js.
+        SolutionsInfoService
         // External file-change watcher: watches open project roots and broadcasts
         // changes. Eagerly resolved in main.js so it listens from boot.
         FileWatchService

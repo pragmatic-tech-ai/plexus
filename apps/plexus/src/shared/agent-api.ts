@@ -29,6 +29,8 @@ export enum AgentChannel
     FilesResult = 'agent:files-result',
     // renderer→main: the outcome of a pending model query (unblocks the tool).
     ModelQueryResult = 'agent:model-query-result',
+    // renderer→main: the outcome of a pending solutions query (unblocks the tool).
+    SolutionsResult = 'agent:solutions-result',
     // renderer→main: the user's verdict for a pending tool-approval card
     // (unblocks the approve_tool permission hook).
     AnswerToolApproval = 'agent:answer-tool-approval',
@@ -68,6 +70,9 @@ export enum AgentEventKind
     // The agent called model: the renderer answers from the architecture model and
     // replies via AgentChannel.ModelQueryResult.
     ModelQuery     = 'modelQuery',
+    // The agent called solutions: the renderer answers from the open solution and
+    // replies via AgentChannel.SolutionsResult.
+    Solutions      = 'solutions',
     // The CLI's permission hook (approve_tool) needs a verdict for a consequential
     // tool (e.g. Bash): render an approval card and block until the user answers
     // or the countdown auto-approves (see PlexusMcpServer + AnswerToolApproval).
@@ -169,6 +174,45 @@ export interface ModelQueryResult
     references?: { incoming: string[]; outgoing: Record<string, string[]> }
     definition?: { id: string; home?: string }
     truncated?: boolean
+    error?: string
+}
+export const SOLUTIONS_TOOL_NAME = 'solutions'
+export const SOLUTIONS_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${SOLUTIONS_TOOL_NAME}`
+// Origin scheme prefix of a dev-environment solution member's folder.
+export const DEV_ENVIRONMENT_ORIGIN_PREFIX = 'dev-environment://'
+// Which read the `solutions` tool runs.
+export enum SolutionsMode
+{
+    Environments = 'environments', List = 'list', Open = 'open', Active = 'active', Describe = 'describe', Metamodel = 'metamodel',
+}
+// solutions payloads. `ref` resolves an open member (describe/metamodel); `environment`
+// and `source` narrow the environment-discovery modes.
+export interface SolutionsRequest { id: string; mode: SolutionsMode; ref?: string; environment?: string; source?: string }
+export interface OpenSolutionSummary { name: string; folder: string; origin: 'local' | 'dev-environment' }
+export interface SolutionDescribe
+{
+    name: string
+    origin: string
+    members: { name: string; folder: string }[]
+    metaModels?: string[]
+    libraries?: string[]
+    buildState?: string
+}
+export interface MetamodelConcept
+{
+    id: string
+    fields: { name: string; type: string; cardinality: string }[]
+    relationships: { name: string; targets: string[]; cardinality: string }[]
+}
+export interface SolutionsResult
+{
+    id: string
+    environments?: string[]
+    solutions?: string[]
+    open?: OpenSolutionSummary[]
+    active?: OpenSolutionSummary | null
+    describe?: SolutionDescribe
+    metamodel?: MetamodelConcept[]
     error?: string
 }
 // Which local diagnostic the `diagnostics` tool runs.
@@ -277,6 +321,7 @@ export interface CreateProjectEvent  { Kind: AgentEventKind.CreateProject; Reque
 export interface GetProblemsEvent    { Kind: AgentEventKind.GetProblems; Request: GetProblemsRequest }
 export interface FilesEvent          { Kind: AgentEventKind.Files; Request: FilesRequest }
 export interface ModelQueryEvent     { Kind: AgentEventKind.ModelQuery; Request: ModelQueryRequest }
+export interface SolutionsEvent      { Kind: AgentEventKind.Solutions; Request: SolutionsRequest }
 export interface ToolApprovalEvent   { Kind: AgentEventKind.ToolApproval; Request: ToolApprovalRequest }
 export interface ProposedModelPatchEvent { Kind: AgentEventKind.ProposedModelPatch; Request: ProposedModelPatchRequest }
 export interface TurnCompleteEvent   { Kind: AgentEventKind.TurnComplete }
@@ -294,6 +339,7 @@ export type AgentEvent =
     | GetProblemsEvent
     | FilesEvent
     | ModelQueryEvent
+    | SolutionsEvent
     | ToolApprovalEvent
     | ProposedModelPatchEvent
     | TurnCompleteEvent
@@ -343,6 +389,8 @@ export interface IAgentApi
     filesResult(result: FilesResult): Promise<void>;
     // The renderer's answer for a pending model query.
     modelQueryResult(result: ModelQueryResult): Promise<void>;
+    // The renderer's answer for a pending solutions query.
+    solutionsResult(result: SolutionsResult): Promise<void>;
     // Reply to a pending tool-approval card; unblocks the approve_tool hook.
     answerToolApproval(answer: ToolApprovalAnswer): Promise<void>;
     // Read the persistent approval rules for a project (settings surface).
