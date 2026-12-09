@@ -143,6 +143,9 @@ export class TodlLanguageClient extends ServiceBase
   // RemoteDiagnosticsFeed (owner 'todl-remote'); the local client must NOT also publish 'todl'
   // diagnostics for the same members (both the local pull and the push read the same remote service,
   // so publishing here would show every problem twice in the dock). 'todl-remote' owns them.
+  // This is EXACT, not an approximation: IManager exposes a single ActiveSolution (no collection of
+  // open solutions) and this client only holds that solution's members, so no registered project can
+  // belong to a different solution than the active one.
   private IsRemoteSolution(): boolean
   {
     const solution = this.Provider.getRequired(SolutionServices.Key).Manager.ActiveSolution

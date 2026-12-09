@@ -38,11 +38,15 @@ export class DiagnosticsService extends ServiceBase
 
     private static sliceKey(owner: string, projectId: string): string { return `${owner} ${projectId}` }
 
-    // Replace all diagnostics for one (owner, project). Empty array clears the slice.
+    // Replace all diagnostics for one (owner, project). Empty array clears the slice;
+    // clearing a slice that is already absent is a no-op (no rebuild, no notification).
     public Publish(owner: string, projectId: string, diagnostics: readonly Diagnostic[]): void
     {
         const key = DiagnosticsService.sliceKey(owner, projectId)
-        if (diagnostics.length === 0) this.slices.delete(key)
+        if (diagnostics.length === 0)
+        {
+            if (!this.slices.delete(key)) return
+        }
         else this.slices.set(key, [...diagnostics])
         this.rebuild()
     }
