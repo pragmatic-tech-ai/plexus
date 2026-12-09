@@ -174,8 +174,8 @@ describe('ProjectCommandsService', () =>
         provider.registerInstance(DevStorageSessionKeys.Session, session as never)
         provider.registerInstance(SolutionOriginRegistry.Key, new SolutionOriginRegistry())
         provider.registerInstance(DialogService.Key, {} as never)
-        provider.registerInstance(EnvSolutionListerKey, {} as never)
-        provider.registerInstance(SolutionManagerService.PromptServiceKey, {} as never)
+        // No EnvSolutionLister / PromptService registered: the by-ref path must not resolve them
+        // (regression guard — eager resolution in the shared flow factory would throw here).
         provider.registerInstance(AccountServiceKey, new FakeAccount({
             Contribute: [{ Id: 'console:prod', Name: 'prod', Status: TargetStatus.Running, Source: TargetSource.Console }],
             Publish: [],
