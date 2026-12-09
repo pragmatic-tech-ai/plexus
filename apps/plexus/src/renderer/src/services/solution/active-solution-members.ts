@@ -37,6 +37,7 @@ export class ActiveSolutionMembers
     private static readonly ActiveSolutionProperty = 'ActiveSolution'
     private static readonly ProjectProperty = 'Project'
     private static readonly StatusProperty = 'Status'
+    private static readonly Separator = '/'
 
     constructor(private readonly manager: IManager | undefined) {}
 
@@ -66,6 +67,18 @@ export class ActiveSolutionMembers
     public HandleFor(member: SolutionMember): IResolvedProject | undefined
     {
         return this.Resolved().find((r) => r.Member === member)
+    }
+
+    // The first resolved project whose Folder equals `path` or is a directory prefix of it
+    // (POSIX-style, separator-bounded so '/p/ab' is not inside '/p/a'), or undefined.
+    public ResolveByPath(path: string): IResolvedProject | undefined
+    {
+        const target = path.replace(/\\/g, ActiveSolutionMembers.Separator)
+        return this.Resolved().find((r) =>
+        {
+            const folder = r.Folder.replace(/\\/g, ActiveSolutionMembers.Separator).replace(/\/+$/, '')
+            return target === folder || target.startsWith(folder + ActiveSolutionMembers.Separator)
+        })
     }
 
     // Call `onChange` whenever the resolved set may have changed: the active

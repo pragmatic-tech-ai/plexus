@@ -25,6 +25,8 @@ export enum AgentChannel
     // renderer→main: the current problems/diagnostics list for a pending
     // get_problems tool call (unblocks the tool).
     GetProblemsResult = 'agent:get-problems-result',
+    // renderer→main: the outcome of a pending files tool call (unblocks the tool).
+    FilesResult = 'agent:files-result',
     // renderer→main: the user's verdict for a pending tool-approval card
     // (unblocks the approve_tool permission hook).
     AnswerToolApproval = 'agent:answer-tool-approval',
@@ -58,6 +60,9 @@ export enum AgentEventKind
     // The agent called get_problems: the renderer reads the current diagnostics
     // and replies with the list via AgentChannel.GetProblemsResult.
     GetProblems    = 'get-problems',
+    // The agent called files: the renderer performs the storage op on the resolved
+    // member and replies via AgentChannel.FilesResult.
+    Files          = 'files',
     // The CLI's permission hook (approve_tool) needs a verdict for a consequential
     // tool (e.g. Bash): render an approval card and block until the user answers
     // or the countdown auto-approves (see PlexusMcpServer + AnswerToolApproval).
@@ -123,6 +128,21 @@ export const GET_PROBLEMS_TOOL_NAME = 'get_problems'
 export const GET_PROBLEMS_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${GET_PROBLEMS_TOOL_NAME}`
 export const DIAGNOSTICS_TOOL_NAME = 'diagnostics'
 export const DIAGNOSTICS_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${DIAGNOSTICS_TOOL_NAME}`
+export const FILES_TOOL_NAME = 'files'
+export const FILES_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${FILES_TOOL_NAME}`
+// Which storage operation the `files` tool runs.
+export enum FilesMode { Read = 'read', List = 'list', Write = 'write', Move = 'move', Delete = 'delete' }
+// files payloads. `ref` resolves the solution member; `path` is project-relative POSIX
+// ('' = root for List); `content` for Write; `to` (destination) for Move.
+export interface FilesRequest { id: string; mode: FilesMode; ref: string; path: string; content?: string; to?: string }
+export interface FilesResult
+{
+    id: string
+    text?: string
+    entries?: { name: string; isDirectory: boolean }[]
+    ok?: boolean
+    error?: string
+}
 // Which local diagnostic the `diagnostics` tool runs.
 export enum DiagnosticsMode
 {
@@ -227,6 +247,7 @@ export interface QuestionEvent       { Kind: AgentEventKind.Question; Request: Q
 export interface RefreshProjectEvent { Kind: AgentEventKind.RefreshProject; Request: RefreshProjectRequest }
 export interface CreateProjectEvent  { Kind: AgentEventKind.CreateProject; Request: CreateProjectRequest }
 export interface GetProblemsEvent    { Kind: AgentEventKind.GetProblems; Request: GetProblemsRequest }
+export interface FilesEvent          { Kind: AgentEventKind.Files; Request: FilesRequest }
 export interface ToolApprovalEvent   { Kind: AgentEventKind.ToolApproval; Request: ToolApprovalRequest }
 export interface ProposedModelPatchEvent { Kind: AgentEventKind.ProposedModelPatch; Request: ProposedModelPatchRequest }
 export interface TurnCompleteEvent   { Kind: AgentEventKind.TurnComplete }
@@ -242,6 +263,7 @@ export type AgentEvent =
     | RefreshProjectEvent
     | CreateProjectEvent
     | GetProblemsEvent
+    | FilesEvent
     | ToolApprovalEvent
     | ProposedModelPatchEvent
     | TurnCompleteEvent
@@ -287,6 +309,8 @@ export interface IAgentApi
     createProjectResult(result: CreateProjectResult): Promise<void>;
     // The renderer's problems list for a pending get_problems tool call.
     getProblemsResult(result: GetProblemsResult): Promise<void>;
+    // The renderer's outcome for a pending files tool call.
+    filesResult(result: FilesResult): Promise<void>;
     // Reply to a pending tool-approval card; unblocks the approve_tool hook.
     answerToolApproval(answer: ToolApprovalAnswer): Promise<void>;
     // Read the persistent approval rules for a project (settings surface).

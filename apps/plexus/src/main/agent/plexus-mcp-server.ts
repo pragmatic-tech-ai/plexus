@@ -33,6 +33,9 @@ import {
     CREATE_PROJECT_TOOL_NAME,
     DIAGNOSTICS_TOOL_NAME,
     DiagnosticsMode,
+    FILES_TOOL_NAME,
+    FILES_TOOL_QUALIFIED,
+    FilesMode,
     GET_PROBLEMS_TOOL_NAME,
     GET_SKILL_CONTEXT_TOOL_NAME,
     MCP_SERVER_KEY,
@@ -43,6 +46,8 @@ import {
     type ApprovalRule,
     type CreateProjectPrefill,
     type CreateProjectResult,
+    type FilesRequest,
+    type FilesResult,
     type GetProblemsResult,
     type Question,
     type QuestionAnswer,
@@ -83,6 +88,7 @@ export class PlexusMcpServer
     private readonly pendingRefresh = new Map<string, (result: RefreshProjectResult) => void>()
     private readonly pendingCreate = new Map<string, (result: CreateProjectResult) => void>()
     private readonly pendingProblems = new Map<string, (result: GetProblemsResult) => void>()
+    private readonly pendingFiles = new Map<string, (result: FilesResult) => void>()
     // Pending tool-approval requests, keyed by minted id → a resolver that takes the
     // user's decision (or a timeout-supplied AllowOnce).
     private readonly pendingApprovals = new Map<string, (decision: ToolApprovalDecision) => void>()
@@ -112,6 +118,10 @@ export class PlexusMcpServer
 
     // timeoutMs guards refresh_project against a dead/absent renderer so the tool
     // never hangs. ask_user_question has no timeout — the user may take their time.
+    private static readonly FilesNoWindow = 'No Plexus window is available to access files.'
+    private static readonly FilesTimeout = 'Timed out waiting for the Plexus UI to complete the file operation.'
+    private static readonly FilesClosed = 'Server closed.'
+
     constructor(private readonly timeoutMs = 30000) {}
 
     // Renderer→server context handoff (via IPC in agent.ts). Set before the turn,
@@ -264,6 +274,39 @@ export class PlexusMcpServer
         done(result)
     }
 
+    // Deliver the renderer's storage outcome to a blocked files call; no-op if stale.
+    public resolveFiles(result: FilesResult): void
+    {
+        const done = this.pendingFiles.get(result.id)
+        if (done === undefined) return
+        this.pendingFiles.delete(result.id)
+        done(result)
+    }
+
+    // The `files` tool: read/list reply directly; write/move/delete are gated by
+    // requestApproval FIRST (a denial returns an error without emitting a Files event).
+    // Then emit a Files request and await the renderer's outcome, guarded by timeoutMs.
+    public async requestFiles(sessionId: string, req: Omit<FilesRequest, 'id'>): Promise<FilesResult>
+    {
+        const id = `f${(this.seq += 1)}`
+        if (this.sink === undefined) return { id, error: PlexusMcpServer.FilesNoWindow }
+        if (req.mode === FilesMode.Write || req.mode === FilesMode.Move || req.mode === FilesMode.Delete)
+        {
+            const verdict = await this.requestApproval(sessionId, FILES_TOOL_QUALIFIED, req)
+            if (verdict.behavior === 'deny') return { id, error: verdict.message }
+        }
+        return new Promise<FilesResult>((resolve) =>
+        {
+            const timer = setTimeout(() =>
+            {
+                if (this.pendingFiles.delete(id)) resolve({ id, error: PlexusMcpServer.FilesTimeout })
+            }, this.timeoutMs)
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingFiles.set(id, (result) => { clearTimeout(timer); resolve(result) })
+            this.emit(sessionId, { Kind: AgentEventKind.Files, Request: { ...req, id } })
+        })
+    }
+
     // Dispatch the `diagnostics` tool to the refresh or problems request by mode.
     public requestDiagnostics(
         sessionId: string, mode: DiagnosticsMode, path?: string, severity?: ProblemSeverity,
@@ -340,6 +383,7 @@ export class PlexusMcpServer
         for (const [id, done] of [...this.pendingRefresh]) { this.pendingRefresh.delete(id); done({ id, projects: [], error: 'Server closed.' }) }
         for (const [id, done] of [...this.pendingCreate]) { this.pendingCreate.delete(id); done({ id, created: false, error: 'Server closed.' }) }
         for (const [id, done] of [...this.pendingProblems]) { this.pendingProblems.delete(id); done({ id, problems: [], errorCount: 0, warningCount: 0, total: 0, truncated: false, error: 'Server closed.' }) }
+        for (const [id, done] of [...this.pendingFiles]) { this.pendingFiles.delete(id); done({ id, error: PlexusMcpServer.FilesClosed }) }
         for (const [id, done] of [...this.pendingApprovals]) { this.pendingApprovals.delete(id); done(ToolApprovalDecision.AllowOnce) }
         for (const [id, done] of [...this.pendingModelPatches]) { this.pendingModelPatches.delete(id); done({ id, decision: ModelPatchDecision.Reject }) }
         for (const transport of this.transports.values()) await transport.close()
@@ -454,6 +498,31 @@ export class PlexusMcpServer
             async ({ mode, path, severity }) =>
             {
                 const result = await this.requestDiagnostics(sessionId, mode, path, severity)
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            FILES_TOOL_NAME,
+            {
+                title: 'Read, list, write, move or delete project files',
+                description:
+                    'Origin-agnostic file access to the storage of a solution member (local or dev-environment). '
+                    + '`ref` is the member path; `path` is project-relative (no absolute paths or ".."). '
+                    + 'mode "read" returns file text; "list" returns directory entries (path "" = root); '
+                    + '"write" writes `content`; "move" renames `path` to `to`; "delete" removes `path`. '
+                    + 'write/move/delete ask the user for approval.',
+                inputSchema: {
+                    mode: z.nativeEnum(FilesMode),
+                    ref: z.string(),
+                    path: z.string(),
+                    content: z.string().optional(),
+                    to: z.string().optional(),
+                },
+            },
+            async ({ mode, ref, path, content, to }) =>
+            {
+                const result = await this.requestFiles(sessionId, { mode, ref, path, content, to })
                 return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
             },
         )
