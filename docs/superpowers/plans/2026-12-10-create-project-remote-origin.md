@@ -15,7 +15,7 @@
 - **CLAUDE.md (all code):** OOP (no module-level free functions / state; behavior on classes). Allman braces. No inline string literals — hoist reused/user-facing strings to `private static readonly` PascalCase constants. Interfaces and public methods PascalCase. View-models extend `Observable` unless they need `MuralBase`'s dependency properties (`NewProjectDialogModel` already extends `MuralBase` — keep it). Strict layering: `todl-runtime → todl → mural/plexus-core → apps`; a lower layer never imports/knows a higher one; engine communicates up only via signals.
 - **`IStorage` contract (todl-runtime/src/storage/storage.ts):** all paths are project-relative POSIX, `''` addresses the root; `Root` is opaque/display-only and **never parsed or joined**. The fix must honor this — the current engine bug is precisely that it joins `Root` strings.
 - **Single active solution:** the agent edits only the one `ActiveSolution` (engine `IManager` exposes exactly one). "Create into the solution" means into the active titled solution.
-- **todl is co-released and consumed as a published package.** Engine changes are built in `D:\architecture-agent\todl`, packed, and installed into Plexus for integration (Task 7). A real version bump + publish is an ops step outside this plan.
+- **Three repos, co-released.** `todl-runtime` (D:\architecture-agent\todl-runtime, Task 1) → `todl` (D:\architecture-agent\todl, Tasks 2–3) → Plexus (Tasks 4–8), all on branch `create-project-remote-origin`. `todl` consumes `todl-runtime` via a node_modules **junction** to its `dist` (rebuild todl-runtime dist and todl sees it — no pack needed between them). Plexus consumes **real copies** of both, so Task 4 packs + installs both. A real version bump + publish of todl-runtime/todl is an ops step outside this plan.
 - **Do not weaken existing local behavior.** `ScopedStorage` over a local solution storage must be byte-for-byte behavior-preserving (same `Root`, same read targets, same `ResolveOsPath`, same `Watch`).
 
 ## Review Focus
@@ -30,10 +30,12 @@
 
 ## Task 1: `ScopedStorage` view (todl-runtime)
 
+**Repo:** `D:\architecture-agent\todl-runtime` (branch `create-project-remote-origin`). `IStorage`, the capability guards, and `FakeStorage` all live here — NOT in `todl`. `todl` consumes this package via a node_modules **junction** to this repo's `dist`, so after this task the todl-runtime dist must be rebuilt (Step 5) for `todl` (Task 2) to see `ScopedStorage`.
+
 **Files:**
-- Create: `todl/src/storage/scoped-storage.ts`
-- Modify: `todl/src/storage/index.ts` (export `ScopedStorage`) — confirm the barrel path; mirror how `fake-storage.ts` / `storage.ts` are exported.
-- Test: `todl/src/storage/tests/scoped-storage.test.ts`
+- Create: `todl-runtime/src/storage/scoped-storage.ts`
+- Modify: `todl-runtime/src/index.ts` (add `export { ScopedStorage } from './storage/scoped-storage.js';` beside the existing `export { FakeStorage } from './storage/fake-storage.js';`). There is no `src/storage/index.ts` barrel — the package barrel is `src/index.ts`.
+- Test: `todl-runtime/src/storage/tests/scoped-storage.test.ts`
 
 **Interfaces:**
 - Produces: `class ScopedStorage implements IStorage` with `static Of(inner: IStorage, prefix: string): IStorage` (returns `inner` unchanged when `prefix` is `''` or `'.'`; otherwise a new `ScopedStorage`). Every verb forwards to `inner` with the prefix prepended POSIX-style (`path === '' → prefix`; else `prefix + '/' + path`). `get Root()` returns `` `${inner.Root}/${prefix}` ``. Forwards optional capabilities when `inner` has them: `IWatchableStorage.Watch(prefixed, …)`, `ILocalFileAccess.ResolveOsPath(prefixed)`/`OpenExternal(prefixed)`, `IStatStorage.Stat(prefixed)` — using the existing `isWatchableStorage`/`isLocalFileAccess`/`isStatStorage` guards so a wrapped backend without them stays without them.
@@ -45,10 +47,11 @@
   - `Root is inner.Root joined with the prefix`.
   - `nested scoping composes` — `Of(Of(fake,'a'),'b').ReadText('f') → fake key 'a/b/f'`.
   - capability tests with a stub implementing `ILocalFileAccess`+`IWatchableStorage`+`IStatStorage`: `ResolveOsPath('f')` → inner called with `app/f`; `Watch('')` → inner watched at `app`; `Stat('f')` → `app/f`; and a plain `IStorage` stub stays non-watchable (`isWatchableStorage(scoped) === false`).
-- [ ] **Step 2: Run tests to verify they fail** (`npx tsx --conditions=development --test src/storage/tests/scoped-storage.test.ts`). Expected: FAIL (module/class absent).
+- [ ] **Step 2: Run tests to verify they fail** (from `D:/architecture-agent/todl-runtime`: `npx tsx --conditions=development --test src/storage/tests/scoped-storage.test.ts`). Expected: FAIL (module/class absent).
 - [ ] **Step 3: Implement `ScopedStorage`** per the Interfaces block. Hoist the separator and the `'.'`/`''` sentinels to `private static readonly` constants.
 - [ ] **Step 4: Run tests to verify they pass.** Expected: PASS.
-- [ ] **Step 5: Commit** (`feat(storage): ScopedStorage — a prefix-scoped IStorage view`).
+- [ ] **Step 5: Build the package** (`npm run build` in `todl-runtime`) so `dist` carries `ScopedStorage` and `todl`'s junction picks it up. Expected: clean `tsc`.
+- [ ] **Step 6: Commit** (`feat(storage): ScopedStorage — a prefix-scoped IStorage view`).
 
 ## Task 2: Engine uses `ScopedStorage` for relative member storage (todl)
 
@@ -56,8 +59,10 @@
 - Modify: `todl/src/solution-services/solution-manager/engine/solution-manager-service.ts` (`OpenSolution` member factory; `memberStorageFor`).
 - Test: `todl/src/solution-services/solution-manager/engine/tests/remote-member-routing.probe.test.ts` (the existing probe — **invert** its assertions to the fixed behavior) and additions in `open-project.test.ts`.
 
+**Repo:** `D:\architecture-agent\todl`. Imports `ScopedStorage` from `@pragmatic-tech-ai/todl-runtime` (available via the junction once Task 1 Step 5 rebuilt todl-runtime dist).
+
 **Interfaces:**
-- Consumes: `ScopedStorage` (Task 1).
+- Consumes: `ScopedStorage` from `@pragmatic-tech-ai/todl-runtime` (Task 1).
 - Behavior change: for a **titled** solution, a member's storage is `ScopedStorage.Of(solution.Storage!, memberRelativePath)` — no `joinPosix(location, rel)`, no `CreateStorage` of a joined string. The **absolute/loose** branch (untitled solution, or a member path that `isAbsolute`) still uses `this.storages.CreateStorage(memberPath)` unchanged. `joinPosix` is retained only for any remaining non-member use (audit; if unused after this task, remove it and note so).
 
 - [ ] **Step 1: Rewrite the probe test as a regression test.** In `remote-member-routing.probe.test.ts`, keep the faithful routing registry (shared remote server map for `dev-environment://`, per-location local store otherwise) and assert the **fixed** behavior:
@@ -94,11 +99,13 @@
 
 ## Task 4: Pack todl and install into Plexus (integration prerequisite)
 
-**Files:** none in source; a build/install step. (Folded into Task 5's setup; listed separately because Tasks 5–7 depend on it.)
+**Files:** none in source; a build/install step. Plexus consumes **real copies** (not junctions) of both `@pragmatic-tech-ai/todl-runtime` (0.7.1) and `@pragmatic-tech-ai/todl` (0.66.6), so BOTH patched packages must be installed. (Listed separately because Tasks 5–7 depend on it.)
 
-- [ ] **Step 1:** In `D:\architecture-agent\todl`: `npm run build`, then `npm pack` → a `.tgz`.
-- [ ] **Step 2:** In `D:\architecture-agent\Plexus`: `npm install <path-to-todl>/pragmatic-tech-ai-todl-0.66.6.tgz` (installs the patched build over the floated `"*"`). Then `npm run build --workspace=packages/plexus-core` to refresh dist.
-- [ ] **Step 3:** Run `npm test --workspace=packages/plexus-core` and `--workspace=apps/plexus` to confirm a green baseline on the patched engine BEFORE the Plexus changes. Record any pre-existing failures.
+- [ ] **Step 1:** Build + pack both, in dependency order:
+  - `todl-runtime`: `npm run build` then `npm pack` → `pragmatic-tech-ai-todl-runtime-0.7.1.tgz`.
+  - `todl`: `npm run build` then `npm pack` → `pragmatic-tech-ai-todl-0.66.6.tgz`. (todl already sees the patched todl-runtime via its junction.)
+- [ ] **Step 2:** In `D:\architecture-agent\Plexus`: `npm install <todl-runtime tgz> <todl tgz>` (installs both patched builds over the floated `"*"`). Then `npm run build --workspace=packages/plexus-core` to refresh dist.
+- [ ] **Step 3:** Run `npm test --workspace=packages/plexus-core` and `--workspace=apps/plexus` to confirm a green baseline on the patched engine BEFORE the Plexus changes. Record any pre-existing failures. (If `npm install` re-floats `"*"` and drops the tarballs, prefer `npm install --save-exact <tgz>` or a temporary `file:` override; confirm the installed copy's behavior before proceeding.)
 
 ## Task 5: Origin-aware create in `ProjectCommandsService` (plexus-core)
 
