@@ -1,7 +1,8 @@
-import type { Signal, PropertyChangedEventArgs, IDisposable } from '@pragmatic-tech-ai/todl-runtime'
+import type { Signal, PropertyChangedEventArgs, IDisposable, IPromptService } from '@pragmatic-tech-ai/todl-runtime'
 import type { Solution } from '@pragmatic-tech-ai/todl'
 import type { DialogService } from '@pragmatic-tech-ai/mural/framework'
 import { TargetIdentity, type TargetChoice, type TargetRef } from '../../../../shared/account-api.js'
+import type { IEnvSolutionLister } from '../../env-solutions/index.js'
 import { DevEnvironmentLocation } from '../../storage/dev-environment-location.js'
 import { InfoDialog } from './info-dialog.js'
 import { SolutionOriginRegistry } from './solution-origin-registry.js'
@@ -44,8 +45,11 @@ export class OpenFromEnvironmentFlow
     private static readonly ActiveSolutionProperty = 'ActiveSolution'
     private static readonly OpenFailedTitle = 'Open from dev environment failed'
     private static readonly CreatedButNotOpenedTemplate = "'{name}' was created in {env} but could not be opened — use Open from dev environment to open it."
-    private static readonly NamePlaceholder = '{name}'
-    private static readonly EnvPlaceholder = '{env}'
+    private static readonly NewNamePromptLabel = 'Name of the new solution'
+    private static readonly AlreadyExistsTemplate = "A solution named '{name}' already exists in this environment."
+    private static readonly NamePlaceholder = /\{name\}/g
+    private static readonly PlaceholderPattern = /\{(name|env)\}/g
+    private static readonly NameKey = 'name'
 
     private running = false
     private bound = false
@@ -59,7 +63,10 @@ export class OpenFromEnvironmentFlow
         private readonly session: IOpenFromEnvSession,
         private readonly manager: IOpenFromEnvManager,
         private readonly registry: SolutionOriginRegistry,
-        private readonly dialogs: DialogService | undefined)
+        private readonly dialogs: DialogService | undefined,
+        private readonly createNewPicker: () => ITargetPicker,
+        private readonly lister: IEnvSolutionLister,
+        private readonly prompts: IPromptService)
     {
     }
 
@@ -96,6 +103,53 @@ export class OpenFromEnvironmentFlow
         }
         if (choice === undefined || choice.SolutionName === undefined) return
         await this.OpenByRef(TargetIdentity.RefOf(choice), choice.SolutionName)
+    }
+
+    // "New solution in dev environment": pick an environment, ask for a name, then create the solution there
+    // and open it. A second invocation while one is in flight is ignored.
+    public async RunNew(): Promise<void>
+    {
+        if (this.running) return
+        this.running = true
+        this.EnsureWatching()
+        try
+        {
+            await this.RunNewOnce()
+        }
+        finally
+        {
+            this.running = false
+        }
+    }
+
+    private async RunNewOnce(): Promise<void>
+    {
+        let env: TargetRef
+        let name: string
+        try
+        {
+            await this.closing
+            const choice = await TargetPickerFlow.Choose(this.createNewPicker())
+            if (choice === undefined) return
+            env = TargetIdentity.RefOf(choice)
+            const raw = await this.prompts.PromptText(OpenFromEnvironmentFlow.NewNamePromptLabel)
+            if (raw === undefined) return
+            name = raw.trim()
+            if (name === '') return
+            // Advisory only: the relay is the authority on a racing duplicate.
+            const existing = await this.lister.ListSolutions(env)
+            if (existing.includes(name))
+            {
+                await this.Surface(new Error(OpenFromEnvironmentFlow.AlreadyExists(name)))
+                return
+            }
+        }
+        catch (e)
+        {
+            await this.Surface(e)
+            return
+        }
+        await this.OpenByRef(env, name, true)
     }
 
     // Opens the named solution of an environment over the held dev session, non-interactively: the
@@ -238,11 +292,17 @@ export class OpenFromEnvironmentFlow
         }
     }
 
+    // One pass over the template, so a substituted value is never itself re-scanned for placeholders.
     private static CreatedButNotOpened(name: string, env: string): string
     {
-        return OpenFromEnvironmentFlow.CreatedButNotOpenedTemplate
-            .replace(OpenFromEnvironmentFlow.NamePlaceholder, name)
-            .replace(OpenFromEnvironmentFlow.EnvPlaceholder, env)
+        return OpenFromEnvironmentFlow.CreatedButNotOpenedTemplate.replace(
+            OpenFromEnvironmentFlow.PlaceholderPattern,
+            (_match, key: string) => key === OpenFromEnvironmentFlow.NameKey ? name : env)
+    }
+
+    private static AlreadyExists(name: string): string
+    {
+        return OpenFromEnvironmentFlow.AlreadyExistsTemplate.replace(OpenFromEnvironmentFlow.NamePlaceholder, () => name)
     }
 
     private async Surface(error: unknown): Promise<void>

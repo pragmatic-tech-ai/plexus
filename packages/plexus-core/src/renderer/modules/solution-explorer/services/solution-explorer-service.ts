@@ -152,6 +152,7 @@ export class SolutionExplorerService extends Observable implements HierarchyHost
     public get OpenProjectCommand(): ICommand { return this.commands.OpenProjectCommand }
     public get NewProjectCommand(): ICommand { return this.commands.NewProjectCommand }
     public get OpenFromEnvironmentCommand(): ICommand { return this.commands.OpenFromEnvironmentCommand }
+    public get NewInEnvironmentCommand(): ICommand { return this.commands.NewInEnvironmentCommand }
 
     // The panel-header command list the shell's side-pane renders
     // (ShellSideContentPane.Commands ← NavigationService.ActiveService.HeaderCommands). Built

@@ -9,6 +9,8 @@ import { SolutionOriginRegistry } from '../solution-origin-registry.js'
 import { SolutionOriginKind, SolutionOrigins } from '../solution-origin.js'
 import type { ITargetPicker, TargetPick } from '../target-dialog.js'
 import { Gate, ScriptedPicker } from './fake-target-sources.js'
+import type { IEnvSolutionLister } from '../../../env-solutions/index.js'
+import type { IPromptService } from '@pragmatic-tech-ai/todl-runtime'
 
 class FakeSession implements IOpenFromEnvSession
 {
@@ -105,6 +107,36 @@ class FakeDialogs
     }
 }
 
+class FakeLister implements IEnvSolutionLister
+{
+    public Calls = 0
+
+    public constructor(private readonly names: string[])
+    {
+    }
+
+    public async ListSolutions(_target: TargetRef): Promise<string[]>
+    {
+        this.Calls++
+        return this.names
+    }
+}
+
+class FakePrompts
+{
+    public Labels: string[] = []
+
+    public constructor(public Answer: string | undefined)
+    {
+    }
+
+    public async PromptText(label: string): Promise<string | undefined>
+    {
+        this.Labels.push(label)
+        return this.Answer
+    }
+}
+
 class GatedPicker implements ITargetPicker
 {
     public readonly Gate = new Gate<TargetPick>()
@@ -121,18 +153,28 @@ class Rig
     public readonly Manager = new FakeManager(this.Log)
     public readonly Dialogs = new FakeDialogs()
     public readonly Created: ITargetPicker[] = []
+    public Lister = new FakeLister([])
+    public Prompts = new FakePrompts(undefined)
+
+    // A flow whose new-solution picker picks `env`, whose name prompt answers `answer`, and whose lister holds `existing`.
+    public NewFlow(env: TargetChoice | undefined, answer: string | undefined, existing: string[] = []): OpenFromEnvironmentFlow
+    {
+        this.Lister = new FakeLister(existing)
+        this.Prompts = new FakePrompts(answer)
+        return this.Flow(env)
+    }
 
     // One flow per rig; each Run gets the next answer (the last one repeats).
     public Flow(...inputs: Array<TargetChoice | undefined | Error>): OpenFromEnvironmentFlow
     {
-        return new OpenFromEnvironmentFlow(
-            () =>
-            {
-                const picker = new ScriptedPicker([ScriptedPicker.PickOf(inputs[Math.min(this.Created.length, inputs.length - 1)])])
-                this.Created.push(picker)
-                return picker
-            },
-            this.Session, this.Manager, this.Registry, this.Dialogs as any)
+        const create = (): ITargetPicker =>
+        {
+            const picker = new ScriptedPicker([ScriptedPicker.PickOf(inputs[Math.min(this.Created.length, inputs.length - 1)])])
+            this.Created.push(picker)
+            return picker
+        }
+        return new OpenFromEnvironmentFlow(create, this.Session, this.Manager, this.Registry, this.Dialogs as any,
+            create, this.Lister, this.Prompts as unknown as IPromptService)
     }
 }
 
@@ -399,7 +441,7 @@ describe('OpenFromEnvironmentFlow', () =>
     {
         const rig = new Rig()
         const picker = new GatedPicker()
-        const flow = new OpenFromEnvironmentFlow(() => { rig.Created.push(picker); return picker }, rig.Session, rig.Manager, rig.Registry, rig.Dialogs as any)
+        const flow = new OpenFromEnvironmentFlow(() => { rig.Created.push(picker); return picker }, rig.Session, rig.Manager, rig.Registry, rig.Dialogs as any, () => picker, rig.Lister, rig.Prompts as unknown as IPromptService)
         const first = flow.Run()
         await flow.Run()
         expect(rig.Created).toHaveLength(1)
@@ -443,7 +485,7 @@ describe('OpenFromEnvironmentFlow', () =>
         rig.Session.FailOn = 'select'
         await rig.Flow(Choice).OpenByRef({ Name: 'prod', Source: TargetSource.Console }, 'alpha', true)
         expect(rig.Log).toEqual(['open:prod', 'CreateSolution:alpha', 'select:alpha', 'close'])
-        expect(rig.Dialogs.Shown[0]!.Content.Message).toContain("'alpha' was created")
+        expect(rig.Dialogs.Shown[0]!.Content.Message).toBe("'alpha' was created in prod but could not be opened — use Open from dev environment to open it.")
         expect(rig.Manager.ActiveSolution).toBeUndefined()
     })
 
@@ -455,5 +497,57 @@ describe('OpenFromEnvironmentFlow', () =>
         expect(rig.Log).toEqual(['open:prod', 'CreateSolution:alpha', 'close'])
         expect(rig.Dialogs.Shown[0]!.Content.Message).toBe('create boom')
         expect(rig.Manager.ActiveSolution).toBeUndefined()
+    })
+
+    it('OpenByRef with create keeps $-patterns and {env} in the name out of the orphan message substitution', async () =>
+    {
+        const rig = new Rig()
+        rig.Session.FailOn = 'select'
+        await rig.Flow(Choice).OpenByRef({ Name: 'prod', Source: TargetSource.Console }, '$&{env}$1', true)
+        expect(rig.Dialogs.Shown[0]!.Content.Message).toBe("'$&{env}$1' was created in prod but could not be opened — use Open from dev environment to open it.")
+    })
+
+    describe('RunNew', () =>
+    {
+        const Env: TargetChoice = { Environment: 'prod', Source: TargetSource.Console }
+
+        it('refuses a name that already exists in the environment and touches no session', async () =>
+        {
+            const rig = new Rig()
+            await rig.NewFlow(Env, 'alpha', ['alpha']).RunNew()
+            expect(rig.Log).toEqual([])
+            expect(rig.Dialogs.Shown[0]!.Content.Message).toBe("A solution named 'alpha' already exists in this environment.")
+        })
+
+        it('creates then opens a fresh name', async () =>
+        {
+            const rig = new Rig()
+            await rig.NewFlow(Env, ' beta ', ['alpha']).RunNew()
+            expect(rig.Log).toEqual(['open:prod', 'CreateSolution:beta', 'select:beta', 'opensolution:dev-environment://prod/beta'])
+        })
+
+        it('treats a whitespace-only name as no input', async () =>
+        {
+            const rig = new Rig()
+            await rig.NewFlow(Env, '   ').RunNew()
+            expect(rig.Log).toEqual([])
+            expect(rig.Lister.Calls).toBe(0)
+        })
+
+        it('does nothing when the name prompt is cancelled', async () =>
+        {
+            const rig = new Rig()
+            await rig.NewFlow(Env, undefined).RunNew()
+            expect(rig.Log).toEqual([])
+            expect(rig.Lister.Calls).toBe(0)
+        })
+
+        it('does nothing when the environment picker is cancelled', async () =>
+        {
+            const rig = new Rig()
+            await rig.NewFlow(undefined, 'beta').RunNew()
+            expect(rig.Log).toEqual([])
+            expect(rig.Prompts.Labels).toEqual([])
+        })
     })
 })

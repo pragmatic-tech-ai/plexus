@@ -26,6 +26,7 @@ import type { AccountTargets, TargetRef } from '../../../../shared/account-api.j
 import { AccountServiceKey } from '../../account/account-service.js'
 import { EnvSolutionListerKey } from '../../env-solutions/index.js'
 import { DevStorageSessionKeys } from '../../storage/dev-storage-session-key.js'
+import { NewSolutionTargetDialog } from './new-solution-target-dialog.js'
 import { OpenFromEnvDialog } from './open-from-env-dialog.js'
 import { OpenFromEnvironmentFlow } from './open-from-environment-flow.js'
 import { SolutionOriginRegistry } from './solution-origin-registry.js'
@@ -67,6 +68,7 @@ export class ProjectCommandsService extends ServiceBase
     private readonly _openProjectCommand: ICommand
     private readonly _newProjectCommand: ICommand
     private readonly _openFromEnvironmentCommand: ICommand
+    private readonly _newInEnvironmentCommand: ICommand
     private lifecycle: ProjectLifecycle | undefined
     private openFromEnvironment: OpenFromEnvironmentFlow | undefined
 
@@ -76,11 +78,13 @@ export class ProjectCommandsService extends ServiceBase
         this._openProjectCommand = new RelayCommand(() => void this.OpenProject())
         this._newProjectCommand = new RelayCommand(() => void this.NewProject())
         this._openFromEnvironmentCommand = new RelayCommand(() => void this.OpenFromEnvironment(), () => this.CanOpenFromEnvironment())
+        this._newInEnvironmentCommand = new RelayCommand(() => void this.NewInEnvironment(), () => this.CanOpenFromEnvironment())
     }
 
     public get OpenProjectCommand(): ICommand { return this._openProjectCommand }
     public get NewProjectCommand(): ICommand { return this._newProjectCommand }
     public get OpenFromEnvironmentCommand(): ICommand { return this._openFromEnvironmentCommand }
+    public get NewInEnvironmentCommand(): ICommand { return this._newInEnvironmentCommand }
 
     // Releases the open-from-environment flow's active-solution watcher with the service.
     public override dispose(): void
@@ -128,6 +132,13 @@ export class ProjectCommandsService extends ServiceBase
         await this.OpenFromEnvironmentFlowInstance().Run()
     }
 
+    // New solution in dev environment: pick an environment, name the solution, create it there and open it.
+    public async NewInEnvironment(): Promise<void>
+    {
+        if (!this.CanOpenFromEnvironment()) return
+        await this.OpenFromEnvironmentFlowInstance().RunNew()
+    }
+
     // One flow for the service life: it guards re-entry and watches the active solution to release the
     // session. Shared by the interactive OpenFromEnvironment and the non-interactive OpenSolutionByRef.
     private OpenFromEnvironmentFlowInstance(): OpenFromEnvironmentFlow
@@ -137,7 +148,10 @@ export class ProjectCommandsService extends ServiceBase
             this.Provider.getRequired(DevStorageSessionKeys.Session),
             this.Provider.getRequired(SolutionManagerService.Key),
             this.Provider.getRequired(SolutionOriginRegistry.Key),
-            this.dialogs))
+            this.dialogs,
+            () => new NewSolutionTargetDialog(this.Provider.getRequired(AccountServiceKey), this.dialogs),
+            this.Provider.getRequired(EnvSolutionListerKey),
+            this.Provider.getRequired(SolutionManagerService.PromptServiceKey)))
     }
 
     // Open a solution by reference, non-interactively (the engine's discard prompt for a dirty current

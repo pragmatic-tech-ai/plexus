@@ -71,14 +71,17 @@ describe('ProjectCommandsService', () =>
     {
         const empty = new ProjectCommandsService(new ServiceProvider())
         expect(empty.OpenFromEnvironmentCommand.CanExecute()).toBe(false)
+        expect(empty.NewInEnvironmentCommand.CanExecute()).toBe(false)
         const provider = new ServiceProvider()
         provider.registerInstance(AccountServiceKey, {} as never)
         provider.registerInstance(EnvSolutionListerKey, {} as never)
         provider.registerInstance(DevStorageSessionKeys.Session, {} as never)
         const partial = new ProjectCommandsService(provider)
         expect(partial.OpenFromEnvironmentCommand.CanExecute()).toBe(false)
+        expect(partial.NewInEnvironmentCommand.CanExecute()).toBe(false)
         provider.registerInstance(SolutionOriginRegistry.Key, new SolutionOriginRegistry())
         expect(partial.OpenFromEnvironmentCommand.CanExecute()).toBe(true)
+        expect(partial.NewInEnvironmentCommand.CanExecute()).toBe(true)
     })
 
     it('CreateProject refuses a folder that already holds a project (no engine call)', async () =>
@@ -171,6 +174,8 @@ describe('ProjectCommandsService', () =>
         provider.registerInstance(DevStorageSessionKeys.Session, session as never)
         provider.registerInstance(SolutionOriginRegistry.Key, new SolutionOriginRegistry())
         provider.registerInstance(DialogService.Key, {} as never)
+        provider.registerInstance(EnvSolutionListerKey, {} as never)
+        provider.registerInstance(SolutionManagerService.PromptServiceKey, {} as never)
         provider.registerInstance(AccountServiceKey, new FakeAccount({
             Contribute: [{ Id: 'console:prod', Name: 'prod', Status: TargetStatus.Running, Source: TargetSource.Console }],
             Publish: [],

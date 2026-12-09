@@ -69,6 +69,7 @@ resources PlexusWindowChrome {
                 MenuItem [ Header = "New Project",  RowTemplate = @CompactMenuItemRow, Command = $service(ProjectCommandsService).NewProjectCommand ]
                 MenuItem [ Header = "Open Project", RowTemplate = @CompactMenuItemRow, Command = $service(ProjectCommandsService).OpenProjectCommand ]
                 MenuItem [ Header = "Open from dev environment", RowTemplate = @CompactMenuItemRow, Command = $service(ProjectCommandsService).OpenFromEnvironmentCommand ]
+                MenuItem [ Header = "New solution in dev environment…", RowTemplate = @CompactMenuItemRow, Command = $service(ProjectCommandsService).NewInEnvironmentCommand ]
                 MenuItem [ Header = "Open local solution", RowTemplate = @CompactMenuItemRow, Command = $service(SolutionCommandsService).OpenCommand ]
                 MenuSeparator
                 MenuItem [ Header = "Save Solution",     RowTemplate = @CompactMenuItemRow, Command = $service(SolutionCommandsService).SaveCommand ]
