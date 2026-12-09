@@ -5,15 +5,13 @@ import {
 } from '@pragmatic-tech-ai/mural/framework/hierarchy'
 import { HierarchyContext } from '@pragmatic-tech-ai/mural/framework/hierarchy/hierarchy-context.js'
 import { CommandDefinition, type CommandContext } from '@pragmatic-tech-ai/mural/framework'
-import { BuildService, type IBuildService, parseManifest, type SolutionMember } from '@pragmatic-tech-ai/todl'
-import type { IStorage, ILocalFileAccess } from '@pragmatic-tech-ai/todl-runtime'
-import { PROJECT_MANIFEST_FILENAME } from '../../../projects/project-factory.js'
+import { type IBuildService, type SolutionMember } from '@pragmatic-tech-ai/todl'
 import { FileTreeContributor } from './file-tree-contributor.js'
-import { BuildProgressReporter, type ITaskProgressSink } from './build-progress-reporter.js'
+import { RemoteFlavorBuilder } from './remote-flavor-builder.js'
 import type { IContentMutations } from './content-mutations.js'
 import { BackgroundWorkService } from '../../background-work/index.js'
 import type { IEnvironmentPublisher } from '../../environment-publish/environment-publisher.js'
-import { RemoteBuildDirName, EnvironmentPublishStatus, type EnvironmentPublishResult } from '../../../../shared/environment-publish-api.js'
+import { EnvironmentPublishStatus, type EnvironmentPublishResult } from '../../../../shared/environment-publish-api.js'
 import { TargetIdentity, type TargetChoice } from '../../../../shared/account-api.js'
 import { TargetPickerFlow, type ITargetPicker } from './target-dialog.js'
 import { VersionPart } from '../../../projects/semver-bump.js'
@@ -32,16 +30,9 @@ export class PublishToEnvironmentContributor implements IHierarchyContributor
 
     public static readonly PublishCommandId = 'environment.publish'
 
-    private static readonly SystemId = 'html-bundle'
-    private static readonly FlavorId = 'html-bundle-remote'
-    // Its own dir, distinct from HtmlAppContributor build/, so publishing never clobbers the
-    // local Open/Serve HTML app output (and vice versa).
-    public static readonly BuildDir = RemoteBuildDirName
     private static readonly PublishLabel = 'Publish to environment'
     private static readonly TitlePrefix = 'Publishing '
     private static readonly ToEnvironment = ' to '
-    private static readonly BuildFailedPrefix = 'Build failed: '
-    private static readonly NoOutputPathError = 'Build produced no output path to publish'
     private static readonly PublishFailedPrefix = 'Publish to environment failed ('
     private static readonly PublishFailedSeparator = '): '
     private static readonly NoReason = 'no reason given'
@@ -117,30 +108,10 @@ export class PublishToEnvironmentContributor implements IHierarchyContributor
             // The server keeps app versions immutable, so each publish deploys the next patch version; the
             // bump is written to the project before the build stamps it.
             if (this.mutations.IsVersionedMember(member)) await this.mutations.BumpMemberVersion(member, VersionPart.Patch)
-            const outputPath = await PublishToEnvironmentContributor.BuildRemote(this.buildService, storage, ctx)
+            const outputPath = await RemoteFlavorBuilder.BuildRemote(this.buildService, storage, ctx)
             const result = await publisher.Publish(target, outputPath)
             return PublishToEnvironmentContributor.RequireApplied(result)
         })
-    }
-
-    // Builds the remote flavor into <project>/build-remote and returns its output dir. The remote
-    // target AppName is the project manifest id (falling back to its name). Shared with RunTestContributor
-    // (the same build output feeds publish and run/test).
-    public static async BuildRemote(buildService: IBuildService, storage: IStorage, ctx: ITaskProgressSink): Promise<string>
-    {
-        const manifest = parseManifest(await storage.ReadText(PROJECT_MANIFEST_FILENAME))
-        const options =
-        {
-            OutputRootOverride: (storage as unknown as ILocalFileAccess).ResolveOsPath(PublishToEnvironmentContributor.BuildDir),
-            Remote: { AppName: manifest.id ?? manifest.name },
-        }
-        const result = await buildService.Build(storage, PublishToEnvironmentContributor.SystemId, PublishToEnvironmentContributor.FlavorId, new BuildProgressReporter(ctx), options)
-        if (!result.Result.Ok)
-        {
-            throw new Error(`${PublishToEnvironmentContributor.BuildFailedPrefix}${BuildService.FormatErrors(result.Result.Diagnostics)}`)
-        }
-        if (result.Result.OutputPath === undefined) throw new Error(PublishToEnvironmentContributor.NoOutputPathError)
-        return result.Result.OutputPath
     }
 
     private static RequireApplied(result: EnvironmentPublishResult): EnvironmentPublishResult

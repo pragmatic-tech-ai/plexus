@@ -14,7 +14,7 @@ import { EnvironmentPublishStatus } from '../../../../shared/environment-publish
 import type { RunTestResult } from '../../../../shared/run-test-api.js'
 import { TargetIdentity, type TargetChoice } from '../../../../shared/account-api.js'
 import { TargetPickerFlow, type ITargetPicker } from './target-dialog.js'
-import { PublishToEnvironmentContributor } from './publish-to-environment-contributor.js'
+import { RemoteFlavorBuilder } from './remote-flavor-builder.js'
 
 // Contributes the Run/Test in environment command to a project row: asks the environment picker for
 // the dev environment, builds the html-bundle-remote flavor (the same build Publish uses), hands the
@@ -98,7 +98,7 @@ export class RunTestContributor implements IHierarchyContributor
         void work.run(title, async (ctx) =>
         {
             await this.mutations.EnsureMemberGenerated(member)
-            const outputPath = await PublishToEnvironmentContributor.BuildRemote(this.buildService, storage, ctx)
+            const outputPath = await RemoteFlavorBuilder.BuildRemote(this.buildService, storage, ctx)
             const result = RunTestContributor.RequireApplied(await runner.Run(target, outputPath))
             this.openUrl(result.AppUrl)
             return result

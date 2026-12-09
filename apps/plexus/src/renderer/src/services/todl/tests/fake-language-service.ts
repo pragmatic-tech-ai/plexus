@@ -2,6 +2,7 @@ import { ServiceProvider } from '@pragmatic-tech-ai/mural/runtime'
 import { Observable, Signal, type IStorage } from '@pragmatic-tech-ai/todl-runtime'
 import { SolutionLanguageService, SolutionManagerService, type RenameError, type Repository, type TodlDocument, type WikiOrigin } from '@pragmatic-tech-ai/todl'
 import { SolutionServices, type ISolutionServices } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-seams'
+import { SolutionOriginRegistry } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-explorer'
 import { DiagnosticsService } from '@pragmatic-tech-ai/plexus-core/renderer/diagnostics/diagnostics-service.js'
 import type {
   CodeAction, CompletionItem, Diagnostic, DocumentSymbol, FoldingRange, Hover,
@@ -178,7 +179,7 @@ export class FakeLanguageService extends Observable
 // SolutionManagerService (the stale-members path reads ActiveSolution.Members).
 export class FakeServiceHarness
 {
-  public static Provider(service?: FakeLanguageService): { provider: ServiceProvider; service: FakeLanguageService; diagnostics: DiagnosticsService }
+  public static Provider(service?: FakeLanguageService, options?: { remoteOrigin?: boolean }): { provider: ServiceProvider; service: FakeLanguageService; diagnostics: DiagnosticsService }
   {
     const fake = service ?? new FakeLanguageService()
     const provider = new ServiceProvider()
@@ -187,6 +188,13 @@ export class FakeServiceHarness
     const manager = { ActiveSolution: { Members: [] } } as unknown as SolutionManagerService
     provider.registerInstance(SolutionManagerService.Key, manager)
     FakeFacade.Register(provider, { Language: fake as unknown as SolutionLanguageService, Manager: manager })
+    // When the active solution is a dev-environment (remote) origin, register a registry that
+    // resolves its origin — so consumers' IsRemoteSolution reads true, exactly as T2 does.
+    if (options?.remoteOrigin === true)
+    {
+      const registry = { Get: (): object => ({}) } as unknown as SolutionOriginRegistry
+      provider.registerInstance(SolutionOriginRegistry.Key, registry)
+    }
     return { provider, service: fake, diagnostics }
   }
 }

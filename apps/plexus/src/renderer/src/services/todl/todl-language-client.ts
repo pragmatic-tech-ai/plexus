@@ -2,6 +2,7 @@ import { ServiceBase, ServiceKey, type IDisposable, type IServiceProvider } from
 import { editorSemanticLegend } from './semantic-scopes.js'
 import { SemanticTokensProvider, type ILanguageService, type IBaseResolver } from '@pragmatic-tech-ai/todl'
 import { SolutionServices } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-seams'
+import { SolutionOriginRegistry } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-explorer'
 import type { IStorage } from '@pragmatic-tech-ai/todl-runtime'
 import { CodeDocument } from '../../modules/code-editor/code-document.js'
 import { collectTodlSources } from './todl-sources.js'
@@ -134,6 +135,18 @@ export class TodlLanguageClient extends ServiceBase
   private get diagnostics(): DiagnosticsService | undefined
   {
     return this.Provider.get(DiagnosticsService.Key)
+  }
+
+  // True when the active solution was opened from a dev environment (registered with the origin
+  // registry) — read the SAME way T2's SolutionWorkspaceService.IsRemoteSolution reads it. For a
+  // remote-origin solution the dev environment is authoritative and pushes diagnostics through
+  // RemoteDiagnosticsFeed (owner 'todl-remote'); the local client must NOT also publish 'todl'
+  // diagnostics for the same members (both the local pull and the push read the same remote service,
+  // so publishing here would show every problem twice in the dock). 'todl-remote' owns them.
+  private IsRemoteSolution(): boolean
+  {
+    const solution = this.Provider.getRequired(SolutionServices.Key).Manager.ActiveSolution
+    return solution !== undefined && this.Provider.get(SolutionOriginRegistry.Key)?.Get(solution) !== undefined
   }
 
   // Issue a feature request from the Monaco provider adapters. Translates the
@@ -638,6 +651,18 @@ export class TodlLanguageClient extends ServiceBase
   // and replace its slice in the store.
   private publishProject(projectId: string): void
   {
+    // Remote-origin solution: suppress the local 'todl' publish so the dev environment's pushed
+    // 'todl-remote' diagnostics are the sole feed for its members (no double-display in the dock).
+    // Publish an EMPTY 'todl' slice (idempotent — Publish with [] drops the slice) rather than a bare
+    // return, so any 'todl' slice this client published for the project BEFORE its origin was
+    // registered, or before the active solution switched to a remote one, is cleared and can never
+    // linger beside the feed. LOCAL-solution behavior is unchanged — IsRemoteSolution is false
+    // whenever no origin is registered, and a local project never reaches this branch.
+    if (this.IsRemoteSolution())
+    {
+      this.diagnostics?.Publish(TodlLanguageClient.DiagnosticOwner, projectId, [])
+      return
+    }
     const byUri = this.diagsByProject.get(projectId) ?? new Map<string, Diagnostic[]>()
     const flat: Diagnostic[] = []
     for (const list of byUri.values()) flat.push(...list)
