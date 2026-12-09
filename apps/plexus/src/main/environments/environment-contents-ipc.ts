@@ -13,7 +13,7 @@ export class EnvironmentContentsIpc
 
     private static readonly BadCypher = 'The graph query was malformed.'
 
-    public static Register(ipc: IpcMain, service: Pick<EnvironmentContentsService, 'Contents' | 'Cypher'>): void
+    public static Register(ipc: IpcMain, service: Pick<EnvironmentContentsService, 'Contents' | 'Cypher' | 'LoadedGraph'>): void
     {
         ipc.handle(EnvironmentsChannel.Contents, (_e, target: unknown) => RelayWire.Capture(async () =>
             service.Contents(EnvironmentContentsIpc.Target(target))))
@@ -23,6 +23,8 @@ export class EnvironmentContentsIpc
                 EnvironmentContentsIpc.CypherText(cypher),
                 params as EnvironmentCypherParams | undefined,
                 page as PageParams | undefined)))
+        ipc.handle(EnvironmentsChannel.LoadedGraph, (_e, target: unknown) => RelayWire.Capture(async () =>
+            service.LoadedGraph(EnvironmentContentsIpc.Target(target))))
     }
 
     private static CypherText(value: unknown): string

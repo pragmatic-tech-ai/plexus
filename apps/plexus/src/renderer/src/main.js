@@ -34,6 +34,7 @@ import { FilesService } from './services/workspace/files-service.js'
 import { SolutionsInfoService } from './services/workspace/solutions-info-service.js'
 import { SolutionCloseService } from './services/workspace/solution-close-service.js'
 import { BuildSolutionService } from './services/workspace/build-solution-service.js'
+import { RuntimeService } from './services/workspace/runtime-service.js'
 import { FileWatchService } from './services/file-watch/file-watch-service.js'
 import { EditorReloadService } from './services/file-watch/editor-reload-service.js'
 import { ProjectRescanService } from './services/file-watch/project-rescan-service.js'
@@ -164,6 +165,8 @@ try {
     app.Services.get(SolutionCloseService.Key)
     // The agent `build_solution` tool handler.
     app.Services.get(BuildSolutionService.Key)
+    // The agent `runtime` tool handler.
+    app.Services.get(RuntimeService.Key)
     // And the agent `model` tool handler.
     app.Services.get(ModelQueryService.Key)
     // Construct the file-watch service now so it watches open project roots from

@@ -48,7 +48,7 @@ describe('EnvironmentContentsIpc', () =>
 {
     it('binds the contents and cypher channels', () =>
     {
-        expect([...new Harness().Ipc.Handlers.keys()]).toEqual(['environments:contents', 'environments:cypher'])
+        expect([...new Harness().Ipc.Handlers.keys()]).toEqual(['environments:contents', 'environments:cypher', 'environments:loaded-graph'])
     })
 
     it('passes only the rebuilt Name and Source', async () =>

@@ -39,6 +39,8 @@ export enum AgentChannel
     OpenSolutionResult = 'agent:open-solution-result',
     // renderer→main: the per-member outcome of a pending build_solution call (unblocks the tool).
     BuildSolutionResult = 'agent:build-solution-result',
+    // renderer→main: the outcome of a pending runtime read (unblocks the tool).
+    RuntimeResult = 'agent:runtime-result',
     // renderer→main: the user's verdict for a pending tool-approval card
     // (unblocks the approve_tool permission hook).
     AnswerToolApproval = 'agent:answer-tool-approval',
@@ -93,6 +95,9 @@ export enum AgentEventKind
     // The agent called build_solution: the renderer builds every member of the active
     // solution and replies with the per-member outcomes via AgentChannel.BuildSolutionResult.
     BuildSolution = 'build-solution',
+    // The agent called runtime: the renderer reads a deployed environment's graph (graphs / loaded /
+    // query) and replies via AgentChannel.RuntimeResult.
+    Runtime = 'runtime',
     // The CLI's permission hook (approve_tool) needs a verdict for a consequential
     // tool (e.g. Bash): render an approval card and block until the user answers
     // or the countdown auto-approves (see PlexusMcpServer + AnswerToolApproval).
@@ -252,6 +257,24 @@ export interface BuildMemberOutcome
 // The tool result: one outcome per member. `ok` is true only when every member is ok (built or
 // skipped); `error` marks a whole-solution failure (e.g. no active solution).
 export interface BuildSolutionResult { id: string; ok: boolean; members: BuildMemberOutcome[]; error?: string }
+export const RUNTIME_TOOL_NAME = 'runtime'
+export const RUNTIME_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${RUNTIME_TOOL_NAME}`
+// Which read the `runtime` tool runs against a deployed environment.
+export enum RuntimeMode { Graphs = 'graphs', Loaded = 'loaded', Query = 'query' }
+// runtime payloads. `environment` names the target; `source` (optional) picks its source; `cypher` is
+// the read-only query for mode query. Only the target's name + source and graph data cross — no credential.
+export interface RuntimeRequest { id: string; mode: RuntimeMode; environment: string; source?: string; cypher?: string }
+// The tool result. Exactly one of graphs / loaded / rows is set per mode (`loaded` is null when the
+// environment has no loaded graph); `error` marks a failed read (signed out, offline, bad Cypher).
+// `rows` is the FIRST page of the query only; `nextCursor` is present when more rows exist.
+export interface RuntimeResult
+{
+    id: string
+    graphs?: { name: string; packageCount?: number }[]
+    loaded?: { name: string; packages: { id: string; version: string }[] } | null
+    rows?: { columns: string[]; items: unknown[][]; truncated: boolean; nextCursor?: string }
+    error?: string
+}
 // Origin scheme prefix of a dev-environment solution member's folder.
 export const DEV_ENVIRONMENT_ORIGIN_PREFIX = 'dev-environment://'
 // Which read the `solutions` tool runs.
@@ -403,6 +426,7 @@ export interface CloseSolutionEvent  { Kind: AgentEventKind.CloseSolution; Reque
 export interface CreateSolutionEvent { Kind: AgentEventKind.CreateSolution; Request: CreateSolutionRequest }
 export interface OpenSolutionEvent    { Kind: AgentEventKind.OpenSolution; Request: OpenSolutionRequest }
 export interface BuildSolutionEvent  { Kind: AgentEventKind.BuildSolution; Request: BuildSolutionRequest }
+export interface RuntimeEvent        { Kind: AgentEventKind.Runtime; Request: RuntimeRequest }
 export interface ToolApprovalEvent   { Kind: AgentEventKind.ToolApproval; Request: ToolApprovalRequest }
 export interface ProposedModelPatchEvent { Kind: AgentEventKind.ProposedModelPatch; Request: ProposedModelPatchRequest }
 export interface TurnCompleteEvent   { Kind: AgentEventKind.TurnComplete }
@@ -425,6 +449,7 @@ export type AgentEvent =
     | CreateSolutionEvent
     | OpenSolutionEvent
     | BuildSolutionEvent
+    | RuntimeEvent
     | ToolApprovalEvent
     | ProposedModelPatchEvent
     | TurnCompleteEvent
@@ -484,6 +509,8 @@ export interface IAgentApi
     openSolutionResult(result: OpenSolutionResult): Promise<void>;
     // The renderer's per-member outcome for a pending build_solution call.
     buildSolutionResult(result: BuildSolutionResult): Promise<void>;
+    // The renderer's outcome for a pending runtime call.
+    runtimeResult(result: RuntimeResult): Promise<void>;
     // Reply to a pending tool-approval card; unblocks the approve_tool hook.
     answerToolApproval(answer: ToolApprovalAnswer): Promise<void>;
     // Read the persistent approval rules for a project (settings surface).

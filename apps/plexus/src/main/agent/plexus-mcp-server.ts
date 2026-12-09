@@ -37,6 +37,8 @@ import {
     CREATE_SOLUTION_TOOL_NAME,
     OPEN_SOLUTION_TOOL_NAME,
     BUILD_SOLUTION_TOOL_NAME,
+    RUNTIME_TOOL_NAME,
+    RuntimeMode,
     FILES_TOOL_NAME,
     FILES_TOOL_QUALIFIED,
     FilesMode,
@@ -64,6 +66,8 @@ import {
     type OpenSolutionResult,
     type BuildSolutionRequest,
     type BuildSolutionResult,
+    type RuntimeRequest,
+    type RuntimeResult,
     type FilesRequest,
     type FilesResult,
     type GetProblemsResult,
@@ -114,6 +118,7 @@ export class PlexusMcpServer
     private readonly pendingOpenSolution = new Map<string, (result: OpenSolutionResult) => void>()
     private readonly pendingCloseSolution = new Map<string, (result: CloseSolutionResult) => void>()
     private readonly pendingBuildSolution = new Map<string, (result: BuildSolutionResult) => void>()
+    private readonly pendingRuntime = new Map<string, (result: RuntimeResult) => void>()
     private readonly pendingSolutions = new Map<string, (result: SolutionsResult) => void>()
     // Pending tool-approval requests, keyed by minted id → a resolver that takes the
     // user's decision (or a timeout-supplied AllowOnce).
@@ -143,6 +148,8 @@ export class PlexusMcpServer
     private static readonly CloseSolutionTimeout = 'Timed out waiting for the Plexus UI to close the solution.'
     private static readonly BuildSolutionNoWindow = 'No Plexus window is available to build the solution.'
     private static readonly BuildSolutionTimeout = 'Timed out waiting for the Plexus UI to build the solution.'
+    private static readonly RuntimeNoWindow = 'No Plexus window is available to read the runtime environment.'
+    private static readonly RuntimeTimeout = 'Timed out waiting for the Plexus UI to read the runtime environment.'
     private static readonly SolutionsNoWindow = 'No Plexus window is available to query solutions.'
     private static readonly SolutionsTimeout = 'Timed out waiting for the Plexus UI to answer the solutions query.'
     private static readonly CreateSolutionNoWindow = 'No Plexus window is available to create a solution.'
@@ -420,6 +427,34 @@ export class PlexusMcpServer
         })
     }
 
+    // Deliver the renderer's read outcome to a blocked runtime call; no-op if stale.
+    public resolveRuntime(result: RuntimeResult): void
+    {
+        const done = this.pendingRuntime.get(result.id)
+        if (done === undefined) return
+        this.pendingRuntime.delete(result.id)
+        done(result)
+    }
+
+    // The `runtime` tool: a read-only look at a deployed environment's graphs / loaded graph / one
+    // Cypher page. No card and no approval — emit a Runtime request and await the renderer's reply,
+    // guarded by timeoutMs so a dead renderer never hangs the tool.
+    public requestRuntime(sessionId: string, req: Omit<RuntimeRequest, 'id'>): Promise<RuntimeResult>
+    {
+        const id = `rt${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, error: PlexusMcpServer.RuntimeNoWindow })
+        return new Promise<RuntimeResult>((resolve) =>
+        {
+            const timer = setTimeout(() =>
+            {
+                if (this.pendingRuntime.delete(id)) resolve({ id, error: PlexusMcpServer.RuntimeTimeout })
+            }, this.timeoutMs)
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingRuntime.set(id, (result) => { clearTimeout(timer); resolve(result) })
+            this.emit(sessionId, { Kind: AgentEventKind.Runtime, Request: { ...req, id } })
+        })
+    }
+
     // Deliver the renderer's card outcome to a blocked create_solution call; no-op if stale.
     public resolveCreateSolution(result: CreateSolutionResult): void
     {
@@ -583,6 +618,7 @@ export class PlexusMcpServer
         for (const [id, done] of [...this.pendingModelQuery]) { this.pendingModelQuery.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingCloseSolution]) { this.pendingCloseSolution.delete(id); done({ id, closed: false, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingBuildSolution]) { this.pendingBuildSolution.delete(id); done({ id, ok: false, members: [], error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingRuntime]) { this.pendingRuntime.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingCreateSolution]) { this.pendingCreateSolution.delete(id); done({ id, created: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingOpenSolution]) { this.pendingOpenSolution.delete(id); done({ id, opened: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingSolutions]) { this.pendingSolutions.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
@@ -786,6 +822,30 @@ export class PlexusMcpServer
             async ({ flavor }) =>
             {
                 const result = await this.requestBuildSolution(sessionId, { flavor })
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            RUNTIME_TOOL_NAME,
+            {
+                title: 'Read a deployed environment\'s runtime graph',
+                description:
+                    'Reads a deployed environment\'s graph (read-only). `environment` names it; optional `source` '
+                    + 'picks its source. mode "graphs" lists its graphs ({ name, packageCount }); "loaded" returns '
+                    + 'the currently loaded graph ({ name, packages } or null); "query" runs a read-only Cypher '
+                    + '(`cypher`) and returns the FIRST page { columns, items, truncated, nextCursor? }. '
+                    + 'A signed-out/offline environment or a bad query returns { error }.',
+                inputSchema: {
+                    mode: z.nativeEnum(RuntimeMode),
+                    environment: z.string(),
+                    source: z.string().optional(),
+                    cypher: z.string().optional(),
+                },
+            },
+            async ({ mode, environment, source, cypher }) =>
+            {
+                const result = await this.requestRuntime(sessionId, { mode, environment, source, cypher })
                 return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
             },
         )

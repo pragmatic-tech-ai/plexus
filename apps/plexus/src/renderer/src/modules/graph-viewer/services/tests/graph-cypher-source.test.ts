@@ -16,6 +16,11 @@ class FakeEnvironmentsApi implements IEnvironmentsApi
         return Promise.resolve({ Applications: [], Graphs: [] })
     }
 
+    public LoadedGraph(_target: TargetRef): Promise<null>
+    {
+        return Promise.resolve(null)
+    }
+
     public Cypher(_target: TargetRef, _cypher: string, _params?: EnvironmentCypherParams, page?: PageParams): Promise<CypherQueryPageDto>
     {
         // Page 0 for the first (cursorless) call, then follow nextCursor by index.
