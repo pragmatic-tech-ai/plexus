@@ -174,7 +174,7 @@ class Rig
             return picker
         }
         return new OpenFromEnvironmentFlow(create, this.Session, this.Manager, this.Registry, this.Dialogs as any,
-            create, this.Lister, this.Prompts as unknown as IPromptService)
+            create, () => this.Lister, () => this.Prompts as unknown as IPromptService)
     }
 }
 
@@ -441,7 +441,7 @@ describe('OpenFromEnvironmentFlow', () =>
     {
         const rig = new Rig()
         const picker = new GatedPicker()
-        const flow = new OpenFromEnvironmentFlow(() => { rig.Created.push(picker); return picker }, rig.Session, rig.Manager, rig.Registry, rig.Dialogs as any, () => picker, rig.Lister, rig.Prompts as unknown as IPromptService)
+        const flow = new OpenFromEnvironmentFlow(() => { rig.Created.push(picker); return picker }, rig.Session, rig.Manager, rig.Registry, rig.Dialogs as any, () => picker, () => rig.Lister, () => rig.Prompts as unknown as IPromptService)
         const first = flow.Run()
         await flow.Run()
         expect(rig.Created).toHaveLength(1)

@@ -150,8 +150,8 @@ export class ProjectCommandsService extends ServiceBase
             this.Provider.getRequired(SolutionOriginRegistry.Key),
             this.dialogs,
             () => new NewSolutionTargetDialog(this.Provider.getRequired(AccountServiceKey), this.dialogs),
-            this.Provider.getRequired(EnvSolutionListerKey),
-            this.Provider.getRequired(SolutionManagerService.PromptServiceKey)))
+            () => this.Provider.getRequired(EnvSolutionListerKey),
+            () => this.Provider.getRequired(SolutionManagerService.PromptServiceKey)))
     }
 
     // Open a solution by reference, non-interactively (the engine's discard prompt for a dirty current

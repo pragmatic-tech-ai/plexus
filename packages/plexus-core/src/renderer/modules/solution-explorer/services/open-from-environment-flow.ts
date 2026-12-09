@@ -65,8 +65,8 @@ export class OpenFromEnvironmentFlow
         private readonly registry: SolutionOriginRegistry,
         private readonly dialogs: DialogService | undefined,
         private readonly createNewPicker: () => ITargetPicker,
-        private readonly lister: IEnvSolutionLister,
-        private readonly prompts: IPromptService)
+        private readonly lister: () => IEnvSolutionLister,
+        private readonly prompts: () => IPromptService)
     {
     }
 
@@ -132,12 +132,12 @@ export class OpenFromEnvironmentFlow
             const choice = await TargetPickerFlow.Choose(this.createNewPicker())
             if (choice === undefined) return
             env = TargetIdentity.RefOf(choice)
-            const raw = await this.prompts.PromptText(OpenFromEnvironmentFlow.NewNamePromptLabel)
+            const raw = await this.prompts().PromptText(OpenFromEnvironmentFlow.NewNamePromptLabel)
             if (raw === undefined) return
             name = raw.trim()
             if (name === '') return
             // Advisory only: the relay is the authority on a racing duplicate.
-            const existing = await this.lister.ListSolutions(env)
+            const existing = await this.lister().ListSolutions(env)
             if (existing.includes(name))
             {
                 await this.Surface(new Error(OpenFromEnvironmentFlow.AlreadyExists(name)))
