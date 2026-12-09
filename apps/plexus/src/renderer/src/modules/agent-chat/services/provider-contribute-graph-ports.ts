@@ -1,6 +1,6 @@
 import type { IServiceProvider } from '@pragmatic-tech-ai/mural/runtime'
 import { BuildSystemRegistryKey, BuildStorageProviderKey, PackageStoreKey } from '@pragmatic-tech-ai/todl'
-import { SolutionServices } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-seams'
+import { SolutionServices, type ISolutionServices } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-seams'
 import { SolutionPackageBuilder } from '@pragmatic-tech-ai/plexus-core/renderer/modules/graph-contribute/solution-package-builder.js'
 import type { ContributedPackage, GraphContributeResult } from '@pragmatic-tech-ai/plexus-core/renderer/modules/graph-contribute'
 import type { TargetRef } from '@pragmatic-tech-ai/plexus-core/shared/account-api.js'
@@ -14,15 +14,24 @@ export class ProviderContributeGraphPorts implements IContributeGraphPorts
     private static readonly BuildUnavailable = 'The solution build services are unavailable: the solution cannot be contributed.'
 
     private readonly provider: IServiceProvider
+    // Resolved once (lazily) and reused, so the solution name and the built packages read from the
+    // same SolutionServices snapshot across a single contribute request — no re-resolve TOCTOU.
+    private resolvedServices: ISolutionServices | undefined
 
     constructor(provider: IServiceProvider)
     {
         this.provider = provider
     }
 
+    private get services(): ISolutionServices | undefined
+    {
+        if (this.resolvedServices === undefined) this.resolvedServices = this.provider.get(SolutionServices.Key)
+        return this.resolvedServices
+    }
+
     public ActiveSolutionName(): string | undefined
     {
-        return this.provider.get(SolutionServices.Key)?.Manager.ActiveSolution?.Name
+        return this.services?.Manager.ActiveSolution?.Name
     }
 
     public async BuildPackages(): Promise<readonly ContributedPackage[]>
@@ -30,7 +39,7 @@ export class ProviderContributeGraphPorts implements IContributeGraphPorts
         const registry = this.provider.get(BuildSystemRegistryKey)
         const storage = this.provider.get(BuildStorageProviderKey)
         const packages = this.provider.get(PackageStoreKey)
-        const services = this.provider.get(SolutionServices.Key)
+        const services = this.services
         if (registry === undefined || storage === undefined || packages === undefined || services === undefined)
         {
             throw new Error(ProviderContributeGraphPorts.BuildUnavailable)

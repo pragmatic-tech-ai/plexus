@@ -31,6 +31,7 @@ export class ContributeGraphHandler
     private static readonly SourceLabel = 'Source: '
     private static readonly Separator = ' · '
     private static readonly NoActiveSolution = 'No active solution to contribute.'
+    private static readonly NoPackagesToContribute = 'No packages to contribute.'
     private static readonly ContributedPrefix = 'Contributed to graph '
     private static readonly ContributedPackages = ' - packages contributed: '
     private static readonly FailedFallback = 'Contributing to the graph failed.'
@@ -91,6 +92,9 @@ export class ContributeGraphHandler
         if (solutionName === undefined) return { id: req.id, contributed: false, error: ContributeGraphHandler.NoActiveSolution }
         const target = await EnvironmentTargetResolver.Resolve(req.environment, req.source)
         const packages = [...await this.ports.BuildPackages()]
+        // Nothing built means nothing to contribute: skip the relay and report an explicit no-op
+        // rather than claiming success. The decision path (reply + ShowResult + release) runs as usual.
+        if (packages.length === 0) return { id: req.id, contributed: false, error: ContributeGraphHandler.NoPackagesToContribute }
         const outcome = await this.ports.Contribute(target, req.graphName, solutionName, packages)
         return { id: req.id, contributed: true, graphName: outcome.GraphName, packageCount: outcome.PackageCount }
     }

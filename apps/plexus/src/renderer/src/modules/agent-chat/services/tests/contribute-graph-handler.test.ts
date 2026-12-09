@@ -17,6 +17,7 @@ class Fixture
     public contributeThrows = false
     public replyRejects = false
     public builds = 0
+    public buildResult: ContributedPackage[] = [{ id: 'a', version: '1.0.0', modelJson: '{}' }]
     public outcome: GraphContributeResult = { GraphName: 'g1', PackageCount: 2 } as GraphContributeResult
 
     public Handle(req: ContributeGraphRequest): void
@@ -27,7 +28,7 @@ class Fixture
                 BuildPackages: () =>
                 {
                     this.builds += 1
-                    return this.buildThrows ? Promise.reject(new Error('build boom')) : Promise.resolve([{ id: 'a', version: '1.0.0', modelJson: '{}' }])
+                    return this.buildThrows ? Promise.reject(new Error('build boom')) : Promise.resolve(this.buildResult)
                 },
                 Contribute: (target, graphName, solutionName, packages) =>
                 {
@@ -111,6 +112,19 @@ describe('ContributeGraphHandler', () => {
         expect(f.replies).toEqual([{ id: 'c1', contributed: false, error: 'No active solution to contribute.' }])
         expect(f.builds).toBe(0)
         expect(f.card!.IsDone).toBe(true)
+        expect(f.released).toEqual(['c1'])
+    })
+
+    it('zero built packages replies contributed:false without calling the relay, and releases', async () => {
+        const f = new Fixture()
+        f.buildResult = []
+        f.Handle(Req)
+        await f.Press('AcceptCommand')
+        expect(f.builds).toBe(1)
+        expect(f.calls).toEqual([])
+        expect(f.replies).toEqual([{ id: 'c1', contributed: false, error: 'No packages to contribute.' }])
+        expect(f.card!.IsDone).toBe(true)
+        expect(f.card!.ResultText).toBe('No packages to contribute.')
         expect(f.released).toEqual(['c1'])
     })
 
