@@ -38,6 +38,7 @@ import {
     OPEN_SOLUTION_TOOL_NAME,
     CONTRIBUTE_GRAPH_TOOL_NAME,
     DEPLOY_APPLICATION_TOOL_NAME,
+    RUN_TEST_TOOL_NAME,
     BUILD_SOLUTION_TOOL_NAME,
     RUNTIME_TOOL_NAME,
     RuntimeMode,
@@ -68,6 +69,8 @@ import {
     type ContributeGraphResult,
     type DeployApplicationRequest,
     type DeployApplicationResult,
+    type RunTestRequest,
+    type RunTestResult,
     type OpenSolutionRequest,
     type OpenSolutionResult,
     type BuildSolutionRequest,
@@ -126,6 +129,7 @@ export class PlexusMcpServer
     private readonly pendingBuildSolution = new Map<string, (result: BuildSolutionResult) => void>()
     private readonly pendingContributeGraph = new Map<string, (result: ContributeGraphResult) => void>()
     private readonly pendingDeployApplication = new Map<string, (result: DeployApplicationResult) => void>()
+    private readonly pendingRunTest = new Map<string, (result: RunTestResult) => void>()
     private readonly pendingRuntime = new Map<string, (result: RuntimeResult) => void>()
     private readonly pendingSolutions = new Map<string, (result: SolutionsResult) => void>()
     // Pending tool-approval requests, keyed by minted id → a resolver that takes the
@@ -163,6 +167,7 @@ export class PlexusMcpServer
     private static readonly CreateSolutionNoWindow = 'No Plexus window is available to create a solution.'
     private static readonly ContributeGraphNoWindow = 'No Plexus window is available to contribute a graph.'
     private static readonly DeployApplicationNoWindow = 'No Plexus window is available to deploy an application.'
+    private static readonly RunTestNoWindow = 'No Plexus window is available to run a test.'
     private static readonly OpenSolutionNoWindow = 'No Plexus window is available to open a solution.'
     private static readonly ServerClosed = 'Server closed.'
     private static readonly DenyBehavior = 'deny'
@@ -558,6 +563,29 @@ export class PlexusMcpServer
         })
     }
 
+    // Deliver the renderer's card outcome to a blocked run_test call; no-op if stale.
+    public resolveRunTest(result: RunTestResult): void
+    {
+        const done = this.pendingRunTest.get(result.id)
+        if (done === undefined) return
+        this.pendingRunTest.delete(result.id)
+        done(result)
+    }
+
+    // The `run_test` tool: a card-gated action. Emit a RunTest request and await the user's decision.
+    // No timeout — a human reviews the card. No sink → resolve cancelled.
+    public requestRunTest(sessionId: string, req: Omit<RunTestRequest, 'id'>): Promise<RunTestResult>
+    {
+        const id = `rt${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, ran: false, cancelled: true, error: PlexusMcpServer.RunTestNoWindow })
+        return new Promise<RunTestResult>((resolve) =>
+        {
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingRunTest.set(id, resolve)
+            this.emit(sessionId, { Kind: AgentEventKind.RunTest, Request: { ...req, id } })
+        })
+    }
+
     // The read-only `solutions` tool: no approval. Emit a Solutions request and await the
     // renderer's answer, guarded by timeoutMs.
     public requestSolutions(sessionId: string, req: Omit<SolutionsRequest, 'id'>): Promise<SolutionsResult>
@@ -679,6 +707,7 @@ export class PlexusMcpServer
         for (const [id, done] of [...this.pendingOpenSolution]) { this.pendingOpenSolution.delete(id); done({ id, opened: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingContributeGraph]) { this.pendingContributeGraph.delete(id); done({ id, contributed: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingDeployApplication]) { this.pendingDeployApplication.delete(id); done({ id, deployed: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingRunTest]) { this.pendingRunTest.delete(id); done({ id, ran: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingSolutions]) { this.pendingSolutions.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingApprovals]) { this.pendingApprovals.delete(id); done(ToolApprovalDecision.AllowOnce) }
         for (const [id, done] of [...this.pendingModelPatches]) { this.pendingModelPatches.delete(id); done({ id, decision: ModelPatchDecision.Reject }) }
@@ -983,6 +1012,23 @@ export class PlexusMcpServer
             async (args) =>
             {
                 const result = await this.requestDeployApplication(sessionId, args)
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            RUN_TEST_TOOL_NAME,
+            {
+                title: 'Run an application in an environment for testing',
+                description:
+                    'Builds the application `ref` (a project in the active solution) and loads it into `environment`\'s runtime '
+                    + '(optional `source`) for testing, after the user confirms a card. '
+                    + 'Returns { ran, status, appName, appVersion, appUrl, reason }, or a cancelled/error result.',
+                inputSchema: { ref: z.string(), environment: z.string(), source: z.string().optional() },
+            },
+            async (args) =>
+            {
+                const result = await this.requestRunTest(sessionId, args)
                 return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
             },
         )

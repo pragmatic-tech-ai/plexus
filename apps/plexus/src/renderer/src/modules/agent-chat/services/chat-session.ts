@@ -10,7 +10,7 @@ import {
 import type { IDockPanel, IDocument } from '@pragmatic-tech-ai/mural/framework'
 import {
     AgentEventKind,
-    type AgentEvent, type CreateProjectRequest, type CreateSolutionRequest, type OpenSolutionRequest, type ContributeGraphRequest, type DeployApplicationRequest, type QuestionAnswer, type ToolApprovalAnswer,
+    type AgentEvent, type CreateProjectRequest, type CreateSolutionRequest, type OpenSolutionRequest, type ContributeGraphRequest, type DeployApplicationRequest, type RunTestRequest, type QuestionAnswer, type ToolApprovalAnswer,
 } from '../../../../../shared/agent-api.js'
 import type { ProposedModelPatchRequest } from '../../../../../shared/model-patch-api.js'
 import { TranscriptReducer, UserMessage, AssistantMessage, type MarkdownRender } from './transcript.js'
@@ -31,6 +31,7 @@ export interface ChatSessionCallbacks
     openSolution(sessionId: string, req: OpenSolutionRequest, reducer: TranscriptReducer): void
     contributeGraph(sessionId: string, req: ContributeGraphRequest, reducer: TranscriptReducer): void
     deployApplication(sessionId: string, req: DeployApplicationRequest, reducer: TranscriptReducer): void
+    runTest(sessionId: string, req: RunTestRequest, reducer: TranscriptReducer): void
     proposeModelPatch(sessionId: string, req: ProposedModelPatchRequest, reducer: TranscriptReducer): void
     // Persist a title change (and keep the store in sync); close the whole session;
     // focus this conversation's tab from the nav list.
@@ -259,6 +260,7 @@ export class ChatSession extends MuralBase implements IDockPanel, IDocument
         if (event.Kind === AgentEventKind.OpenSolution) { this.callbacks.openSolution(this.sessionId, event.Request, this.reducer); return }
         if (event.Kind === AgentEventKind.ContributeGraph) { this.callbacks.contributeGraph(this.sessionId, event.Request, this.reducer); return }
         if (event.Kind === AgentEventKind.DeployApplication) { this.callbacks.deployApplication(this.sessionId, event.Request, this.reducer); return }
+        if (event.Kind === AgentEventKind.RunTest) { this.callbacks.runTest(this.sessionId, event.Request, this.reducer); return }
         if (event.Kind === AgentEventKind.ProposedModelPatch) { this.callbacks.proposeModelPatch(this.sessionId, event.Request, this.reducer); return }
         this.reducer.apply(event)
     }
