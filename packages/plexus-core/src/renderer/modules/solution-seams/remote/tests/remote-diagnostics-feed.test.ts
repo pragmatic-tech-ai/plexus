@@ -4,7 +4,7 @@ import { Signal } from '@pragmatic-tech-ai/todl-runtime'
 import type { PublishDiagnosticsParams } from '@pragmatic-tech-ai/pragmatic-protocol'
 import { DiagnosticsService } from '../../../../diagnostics/diagnostics-service.js'
 import { DiagnosticSeverity } from '../../../../diagnostics/diagnostic.js'
-import { RemoteDiagnosticsFeed } from '../remote-diagnostics-feed.js'
+import { RemoteDiagnosticsFeed, SolutionDiagnosticTargets } from '../remote-diagnostics-feed.js'
 import type { IRemoteDiagnosticTargets } from '../remote-diagnostics-feed.js'
 
 class FeedHarness
@@ -17,7 +17,7 @@ class FeedHarness
             ? { ProjectId: FeedHarness.Root, ProjectName: 'proj', RelPath: uri.slice(FeedHarness.Root.length + 1) }
             : undefined,
     }
-    public readonly Feed = new RemoteDiagnosticsFeed(this.Source, this.Store, this.Targets)
+    public readonly Feed = new RemoteDiagnosticsFeed(this.Source, () => this.Store, this.Targets)
 
     public Push(uri: string, messages: string[]): void
     {
@@ -53,5 +53,25 @@ describe('RemoteDiagnosticsFeed', () =>
         expect(h.Store.All.ToArray()).toHaveLength(0)
         h.Push(FeedHarness.Root + '/a.todl', ['late'])
         expect(h.Store.All.ToArray()).toHaveLength(0)
+    })
+})
+
+describe('SolutionDiagnosticTargets', () =>
+{
+    const Members = (roots: (string | undefined)[]) => ({
+        Members: { ToArray: () => roots.map((root, i) => ({ Title: 'm' + i, Storage: root === undefined ? undefined : { Root: root } })) },
+    }) as never
+
+    it('picks the longest storage-root prefix and tolerates a trailing separator on the root', () =>
+    {
+        const targets = new SolutionDiagnosticTargets(() => Members(['env://a', 'env://a/nested/', undefined]))
+        expect(targets.Resolve('env://a/x.todl')).toEqual({ ProjectId: 'env://a', ProjectName: 'm0', RelPath: 'x.todl' })
+        expect(targets.Resolve('env://a/nested/y.todl')).toEqual({ ProjectId: 'env://a/nested/', ProjectName: 'm1', RelPath: 'y.todl' })
+    })
+
+    it('does not match a sibling that merely shares a string prefix, nor with no solution', () =>
+    {
+        expect(new SolutionDiagnosticTargets(() => Members(['env://a'])).Resolve('env://ab/x.todl')).toBeUndefined()
+        expect(new SolutionDiagnosticTargets(() => undefined).Resolve('env://a/x.todl')).toBeUndefined()
     })
 })

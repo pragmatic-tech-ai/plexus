@@ -54,6 +54,11 @@ export class SolutionDiagnosticTargets implements IRemoteDiagnosticTargets
     }
 }
 
+// The store is resolved at use (a getter), so a late-registered DiagnosticsService is never silently
+// skipped. Lifetime: one feed per RemoteSolutionServices, which OriginSelectedSolutionServices builds per
+// open remote solution and disposes on close/replace, so byProject (cleared on dispose) never outlives
+// its solution.
+//
 // Adopts the diagnostics a dev environment pushes (cached on RemoteLanguageService) into the
 // DiagnosticsService, the same store local diagnostics land in, so every consumer (Problems dock,
 // diagnostics/model/solutions tools) sees remote problems alongside local ones. Lives in plexus-core:
@@ -75,7 +80,7 @@ export class RemoteDiagnosticsFeed implements IDisposable
 
     public constructor(
         source: IDiagnosticsPushSource,
-        private readonly store: DiagnosticsService | undefined,
+        private readonly store: () => DiagnosticsService,
         private readonly targets: IRemoteDiagnosticTargets,
     )
     {
@@ -85,7 +90,8 @@ export class RemoteDiagnosticsFeed implements IDisposable
     public dispose(): void
     {
         this.subscription.dispose()
-        for (const projectId of this.byProject.keys()) this.store?.Publish(RemoteDiagnosticsFeed.Owner, projectId, [])
+        if (this.byProject.size === 0) return
+        for (const projectId of this.byProject.keys()) this.store().Publish(RemoteDiagnosticsFeed.Owner, projectId, [])
         this.byProject.clear()
     }
 
@@ -102,7 +108,7 @@ export class RemoteDiagnosticsFeed implements IDisposable
         project.files.set(target.RelPath, RemoteDiagnosticsFeed.ToCanonical(target, params.diagnostics as unknown as readonly LspDiagnostic[]))
         const flat: Diagnostic[] = []
         for (const list of project.files.values()) flat.push(...list)
-        this.store?.Publish(RemoteDiagnosticsFeed.Owner, target.ProjectId, flat)
+        this.store().Publish(RemoteDiagnosticsFeed.Owner, target.ProjectId, flat)
     }
 
     // LSP (0-based, inclusive) to canonical (1-based, exclusive end), keyed to the project-relative path.

@@ -93,17 +93,17 @@ import {
     type IPublishedBaseCatalog,
 } from './todl-engine-ops.js'
 
-// Optional post-new-file hook, member-keyed (the engine content model is member +
-// path; there is no OpenProject). The participant may veto a just-created file (e.g.
-// the architecture viewpoint picker was cancelled), after which the file is deleted.
-// An unregistered participant is treated as "keep". A later task migrates the
-// OpenProject-based INewFileParticipant (arch-new-board-participant) onto this seam.
 // The remote language service's build-state re-sync (absent on the integrated language service).
 interface IBuildStateSync
 {
     SyncBuildState(): Promise<void>
 }
 
+// Optional post-new-file hook, member-keyed (the engine content model is member +
+// path; there is no OpenProject). The participant may veto a just-created file (e.g.
+// the architecture viewpoint picker was cancelled), after which the file is deleted.
+// An unregistered participant is treated as "keep". A later task migrates the
+// OpenProject-based INewFileParticipant (arch-new-board-participant) onto this seam.
 export interface IMemberNewFileParticipant
 {
     OnCreated(member: SolutionMember, path: string): Promise<boolean>
@@ -593,6 +593,7 @@ export class SolutionWorkspaceService extends ServiceBase implements IContentMut
     public async RefreshFolders(folders: readonly string[]): Promise<void>
     {
         const validation = this.Provider.get(LiveValidationKey)
+        let synced = false
         for (const folder of folders)
         {
             const member = this.MemberByFolder(folder)
@@ -600,7 +601,9 @@ export class SolutionWorkspaceService extends ServiceBase implements IContentMut
             if (member === undefined || storage === undefined) continue
             if (this.IsRemoteSolution())
             {
-                await (this.resolver as Partial<IBuildStateSync>).SyncBuildState?.()
+                // One re-sync per refresh: the build state is solution-wide, not per member.
+                if (!synced) await (this.resolver as Partial<IBuildStateSync>).SyncBuildState?.()
+                synced = true
                 continue
             }
             await this.projectOps.RefreshBases(member)

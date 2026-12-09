@@ -316,4 +316,12 @@ describe('SolutionWorkspaceService', () =>
         await service.RefreshFolders(['mem://p', 'mem://nope'])
         expect(calls).toEqual(['sync-build-state'])
     })
+
+    it('RefreshFolders on a remote solution re-syncs build state once however many folders match', async () =>
+    {
+        const calls: string[] = []
+        const { service } = await harness({ calls, remote: true })
+        await service.RefreshFolders(['mem://p', 'mem://p'])
+        expect(calls).toEqual(['sync-build-state'])
+    })
 })
