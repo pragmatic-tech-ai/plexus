@@ -41,6 +41,8 @@ export enum AgentChannel
     BuildSolutionResult = 'agent:build-solution-result',
     // renderer→main: the outcome of a pending runtime read (unblocks the tool).
     RuntimeResult = 'agent:runtime-result',
+    // renderer→main: the contribute_graph card's outcome (unblocks the tool).
+    ContributeGraphResult = 'agent:contribute-graph-result',
     // renderer→main: the user's verdict for a pending tool-approval card
     // (unblocks the approve_tool permission hook).
     AnswerToolApproval = 'agent:answer-tool-approval',
@@ -98,6 +100,9 @@ export enum AgentEventKind
     // The agent called runtime: the renderer reads a deployed environment's graph (graphs / loaded /
     // query) and replies via AgentChannel.RuntimeResult.
     Runtime = 'runtime',
+    // The agent called contribute_graph: the renderer shows a confirm card and replies via
+    // AgentChannel.ContributeGraphResult.
+    ContributeGraph = 'contribute-graph',
     // The CLI's permission hook (approve_tool) needs a verdict for a consequential
     // tool (e.g. Bash): render an approval card and block until the user answers
     // or the countdown auto-approves (see PlexusMcpServer + AnswerToolApproval).
@@ -275,6 +280,12 @@ export interface RuntimeResult
     rows?: { columns: string[]; items: unknown[][]; truncated: boolean; nextCursor?: string }
     error?: string
 }
+export const CONTRIBUTE_GRAPH_TOOL_NAME = 'contribute_graph'
+export const CONTRIBUTE_GRAPH_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${CONTRIBUTE_GRAPH_TOOL_NAME}`
+// contribute_graph payloads. Contributes the active solution's packages to graph `graphName` on
+// `environment` (optional `source`). Only the graph name, package count and outcome cross — no credential.
+export interface ContributeGraphRequest { id: string; graphName: string; environment: string; source?: string }
+export interface ContributeGraphResult { id: string; contributed: boolean; cancelled?: boolean; graphName?: string; packageCount?: number; error?: string }
 // Origin scheme prefix of a dev-environment solution member's folder.
 export const DEV_ENVIRONMENT_ORIGIN_PREFIX = 'dev-environment://'
 // Which read the `solutions` tool runs.
@@ -427,6 +438,7 @@ export interface CreateSolutionEvent { Kind: AgentEventKind.CreateSolution; Requ
 export interface OpenSolutionEvent    { Kind: AgentEventKind.OpenSolution; Request: OpenSolutionRequest }
 export interface BuildSolutionEvent  { Kind: AgentEventKind.BuildSolution; Request: BuildSolutionRequest }
 export interface RuntimeEvent        { Kind: AgentEventKind.Runtime; Request: RuntimeRequest }
+export interface ContributeGraphEvent { Kind: AgentEventKind.ContributeGraph; Request: ContributeGraphRequest }
 export interface ToolApprovalEvent   { Kind: AgentEventKind.ToolApproval; Request: ToolApprovalRequest }
 export interface ProposedModelPatchEvent { Kind: AgentEventKind.ProposedModelPatch; Request: ProposedModelPatchRequest }
 export interface TurnCompleteEvent   { Kind: AgentEventKind.TurnComplete }
@@ -450,6 +462,7 @@ export type AgentEvent =
     | OpenSolutionEvent
     | BuildSolutionEvent
     | RuntimeEvent
+    | ContributeGraphEvent
     | ToolApprovalEvent
     | ProposedModelPatchEvent
     | TurnCompleteEvent
@@ -511,6 +524,8 @@ export interface IAgentApi
     buildSolutionResult(result: BuildSolutionResult): Promise<void>;
     // The renderer's outcome for a pending runtime call.
     runtimeResult(result: RuntimeResult): Promise<void>;
+    // The renderer's card outcome for a pending contribute_graph call.
+    contributeGraphResult(result: ContributeGraphResult): Promise<void>;
     // Reply to a pending tool-approval card; unblocks the approve_tool hook.
     answerToolApproval(answer: ToolApprovalAnswer): Promise<void>;
     // Read the persistent approval rules for a project (settings surface).

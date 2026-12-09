@@ -81,6 +81,7 @@ const agent: IAgentApi = {
   buildSolutionResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.BuildSolutionResult, result),
   createSolutionResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.CreateSolutionResult, result),
   openSolutionResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.OpenSolutionResult, result),
+  contributeGraphResult: (result): Promise<void> => ipcRenderer.invoke(AgentChannel.ContributeGraphResult, result),
   answerToolApproval: (answer): Promise<void> => ipcRenderer.invoke(AgentChannel.AnswerToolApproval, answer),
   resolveModelPatch: (answer): Promise<void> => ipcRenderer.invoke(ModelPatchChannel.Resolve, answer),
   listApprovalRules: (projectKey): Promise<ApprovalRule[]> => ipcRenderer.invoke(AgentChannel.ListApprovalRules, projectKey),
