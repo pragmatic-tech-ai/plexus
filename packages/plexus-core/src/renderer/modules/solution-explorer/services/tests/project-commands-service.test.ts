@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { ServiceProvider } from '@pragmatic-tech-ai/mural/runtime'
+import { DialogService } from '@pragmatic-tech-ai/mural/framework'
+import { Observable } from '@pragmatic-tech-ai/todl-runtime'
 import { PublishedBasesKey } from '../../../../projects/index.js'
-import { SolutionManagerService } from '@pragmatic-tech-ai/todl'
+import { SolutionManagerService, Solution } from '@pragmatic-tech-ai/todl'
 import { OpenProjectsStore } from '../../../../projects/open-projects-store.js'
 import { RecentProjectsService } from '../../../../projects/recent-projects-service.js'
 import { StorageService } from '../../../storage/index.js'
@@ -12,6 +14,49 @@ import { EnvSolutionListerKey } from '../../../env-solutions/index.js'
 import { DevStorageSessionKeys } from '../../../storage/dev-storage-session-key.js'
 import { SolutionOriginRegistry } from '../solution-origin-registry.js'
 import { NewProjectDialogModel, ProjectTypeChoice } from '../../../../projects/new-project-dialog-model.js'
+import { TargetSource, TargetStatus, type AccountTargets, type TargetRef } from '../../../../../shared/account-api.js'
+
+// A SolutionManagerService stand-in: records the locations it is asked to open and swaps the active
+// solution so OpenSolutionByRef can see it change.
+class FakeSolutionManager extends Observable
+{
+    public readonly OpenedLocations: string[] = []
+    private active: Solution | undefined = undefined
+
+    public get ActiveSolution(): Solution | undefined { return this.active }
+
+    public async OpenSolution(location: string): Promise<void>
+    {
+        this.OpenedLocations.push(location)
+        const old = this.active
+        this.active = new Solution(location)
+        this.RaisePropertyChanged('ActiveSolution', old, this.active)
+    }
+
+    public async CloseSolution(): Promise<void>
+    {
+        const old = this.active
+        this.active = undefined
+        this.RaisePropertyChanged('ActiveSolution', old, undefined)
+    }
+}
+
+// The held dev session the open-from-environment flow drives: records the target it was bound to.
+class FakeHeldSession
+{
+    public readonly OpenedWith: TargetRef[] = []
+
+    public async Open(target: TargetRef): Promise<void> { this.OpenedWith.push(target) }
+    public async Close(): Promise<void> {}
+    public async SelectAuthoring(_id: string): Promise<unknown> { return undefined }
+}
+
+// An account seam offering one running Development environment, so a dev-environment ref's source resolves.
+class FakeAccount
+{
+    public constructor(private readonly targets: AccountTargets) {}
+    public async Targets(): Promise<AccountTargets> { return this.targets }
+}
 
 describe('ProjectCommandsService', () =>
 {
@@ -104,6 +149,49 @@ describe('ProjectCommandsService', () =>
         })
         expect(form.SelectedMetaModels).toEqual([])
         expect(form.SelectedLibraries).toEqual([])
+    })
+
+    it('OpenSolutionByRef opens a local folder ref straight through the manager', async () =>
+    {
+        const provider = new ServiceProvider()
+        const manager = new FakeSolutionManager()
+        provider.registerInstance(SolutionManagerService.Key, manager as never)
+        const outcome = await new ProjectCommandsService(provider).OpenSolutionByRef('/local/path')
+        expect(manager.OpenedLocations).toEqual(['/local/path'])
+        expect(outcome.opened).toBe(true)
+        expect(outcome.error).toBeUndefined()
+    })
+
+    it('OpenSolutionByRef resolves a dev-environment ref to a TargetRef and opens it through the flow', async () =>
+    {
+        const provider = new ServiceProvider()
+        const manager = new FakeSolutionManager()
+        const session = new FakeHeldSession()
+        provider.registerInstance(SolutionManagerService.Key, manager as never)
+        provider.registerInstance(DevStorageSessionKeys.Session, session as never)
+        provider.registerInstance(SolutionOriginRegistry.Key, new SolutionOriginRegistry())
+        provider.registerInstance(DialogService.Key, {} as never)
+        provider.registerInstance(AccountServiceKey, new FakeAccount({
+            Contribute: [{ Id: 'console:prod', Name: 'prod', Status: TargetStatus.Running, Source: TargetSource.Console }],
+            Publish: [],
+        }) as never)
+        const outcome = await new ProjectCommandsService(provider).OpenSolutionByRef('dev-environment://prod/billing')
+        expect(session.OpenedWith).toEqual([{ Name: 'prod', Source: TargetSource.Console }])
+        expect(manager.OpenedLocations).toEqual(['dev-environment://prod/billing'])
+        expect(outcome.opened).toBe(true)
+    })
+
+    it('OpenSolutionByRef reports an error when a dev-environment ref names an unknown environment', async () =>
+    {
+        const provider = new ServiceProvider()
+        provider.registerInstance(SolutionManagerService.Key, new FakeSolutionManager() as never)
+        provider.registerInstance(DevStorageSessionKeys.Session, new FakeHeldSession() as never)
+        provider.registerInstance(SolutionOriginRegistry.Key, new SolutionOriginRegistry())
+        provider.registerInstance(DialogService.Key, {} as never)
+        provider.registerInstance(AccountServiceKey, new FakeAccount({ Contribute: [], Publish: [] }) as never)
+        const outcome = await new ProjectCommandsService(provider).OpenSolutionByRef('dev-environment://prod/billing')
+        expect(outcome.opened).toBe(false)
+        expect(outcome.error).toBeDefined()
     })
 })
 

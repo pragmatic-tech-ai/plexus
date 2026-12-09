@@ -79,10 +79,10 @@ export class OpenFromEnvironmentFlow
 
     private async RunOnce(): Promise<void>
     {
-        await this.closing
         let choice: TargetChoice | undefined
         try
         {
+            await this.closing
             choice = await TargetPickerFlow.Choose(this.createPicker())
         }
         catch (e)
@@ -91,36 +91,58 @@ export class OpenFromEnvironmentFlow
             return
         }
         if (choice === undefined || choice.SolutionName === undefined) return
-        const env = TargetIdentity.RefOf(choice)
-        const name = choice.SolutionName
-        if (!await this.ReplaceCurrentDevSolution()) return
-        const baseline = this.manager.ActiveSolution
-        const location = DevEnvironmentLocation.Build(env.Name, name)
+        await this.OpenByRef(TargetIdentity.RefOf(choice), choice.SolutionName)
+    }
+
+    // Opens the named solution of an environment over the held dev session, non-interactively: the
+    // same body the picker-driven RunOnce runs once a target is chosen (Task 6's open_solution tool
+    // drives this directly with a caller-supplied ref). Replaces the current dev solution first (its
+    // discard prompt included), binds the session, routes authoring, then opens from the location;
+    // any failure rolls the whole thing back. Suppresses the active-solution watcher for the duration
+    // (via the running flag) when it was not already entered through Run, so the replace's close never
+    // tears down the session the new environment is about to own, and ensures the watcher is live so
+    // the session is released once this solution later closes.
+    public async OpenByRef(env: TargetRef, name: string): Promise<void>
+    {
+        this.EnsureWatching()
+        const owns = !this.running
+        if (owns) this.running = true
         try
         {
-            this.bound = true
-            await this.session.Open(env)
-            await this.session.SelectAuthoring(name)
-            this.registry.ExpectOpen(location, env, name)
-            await this.manager.OpenSolution(location)
-        }
-        catch (e)
-        {
+            await this.closing
+            if (!await this.ReplaceCurrentDevSolution()) return
+            const baseline = this.manager.ActiveSolution
+            const location = DevEnvironmentLocation.Build(env.Name, name)
+            try
+            {
+                this.bound = true
+                await this.session.Open(env)
+                await this.session.SelectAuthoring(name)
+                this.registry.ExpectOpen(location, env, name)
+                await this.manager.OpenSolution(location)
+            }
+            catch (e)
+            {
+                this.registry.CancelExpected()
+                await this.Abort(baseline)
+                await this.Surface(e)
+                return
+            }
             this.registry.CancelExpected()
-            await this.Abort(baseline)
-            await this.Surface(e)
-            return
+            const active = this.manager.ActiveSolution
+            if (active === undefined || active === baseline)
+            {
+                // The engine declined to replace the current solution: nothing opened.
+                await this.CloseSession()
+                return
+            }
+            this.registry.Register(active, env, name)
+            this.opened = active
         }
-        this.registry.CancelExpected()
-        const active = this.manager.ActiveSolution
-        if (active === undefined || active === baseline)
+        finally
         {
-            // The engine declined to replace the current solution: nothing opened.
-            await this.CloseSession()
-            return
+            if (owns) this.running = false
         }
-        this.registry.Register(active, env, name)
-        this.opened = active
     }
 
     // When the solution being replaced is a dev solution, closes it now (its dirty prompt included) so the
