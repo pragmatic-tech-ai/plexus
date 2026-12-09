@@ -37,6 +37,8 @@ export enum AgentChannel
     CreateSolutionResult = 'agent:create-solution-result',
     // renderer→main: the open_solution card's outcome (unblocks the tool).
     OpenSolutionResult = 'agent:open-solution-result',
+    // renderer→main: the per-member outcome of a pending build_solution call (unblocks the tool).
+    BuildSolutionResult = 'agent:build-solution-result',
     // renderer→main: the user's verdict for a pending tool-approval card
     // (unblocks the approve_tool permission hook).
     AnswerToolApproval = 'agent:answer-tool-approval',
@@ -88,6 +90,9 @@ export enum AgentEventKind
     // The agent called open_solution: the renderer shows a confirm card and replies
     // via AgentChannel.OpenSolutionResult.
     OpenSolution = 'open-solution',
+    // The agent called build_solution: the renderer builds every member of the active
+    // solution and replies with the per-member outcomes via AgentChannel.BuildSolutionResult.
+    BuildSolution = 'build-solution',
     // The CLI's permission hook (approve_tool) needs a verdict for a consequential
     // tool (e.g. Bash): render an approval card and block until the user answers
     // or the countdown auto-approves (see PlexusMcpServer + AnswerToolApproval).
@@ -227,6 +232,26 @@ export const OPEN_SOLUTION_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${OPEN_SOLU
 // open_solution payloads. `ref` is a local solution folder or a dev-environment ref; opening REPLACES the active solution.
 export interface OpenSolutionRequest { id: string; ref: string }
 export interface OpenSolutionResult { id: string; opened: boolean; cancelled?: boolean; error?: string }
+export const BUILD_SOLUTION_TOOL_NAME = 'build_solution'
+export const BUILD_SOLUTION_TOOL_QUALIFIED = `mcp__${MCP_SERVER_KEY}__${BUILD_SOLUTION_TOOL_NAME}`
+// build_solution payloads. `flavor` (optional) overrides each member's default build flavor; omitted
+// ⇒ every member builds its resolved default flavor.
+export interface BuildSolutionRequest { id: string; flavor?: string }
+// One member's build outcome. `status` is the engine build status ('succeeded'|'failed') or 'skipped'
+// when the member has no applicable build system / resolvable flavor; `problems` carries the build
+// diagnostics (and, for a skip, a single informational note).
+export interface BuildMemberOutcome
+{
+    name: string
+    ok: boolean
+    status: string
+    outputPath?: string
+    artifacts?: string[]
+    problems: { message: string; severity: string }[]
+}
+// The tool result: one outcome per member. `ok` is true only when every member is ok (built or
+// skipped); `error` marks a whole-solution failure (e.g. no active solution).
+export interface BuildSolutionResult { id: string; ok: boolean; members: BuildMemberOutcome[]; error?: string }
 // Origin scheme prefix of a dev-environment solution member's folder.
 export const DEV_ENVIRONMENT_ORIGIN_PREFIX = 'dev-environment://'
 // Which read the `solutions` tool runs.
@@ -377,6 +402,7 @@ export interface SolutionsEvent      { Kind: AgentEventKind.Solutions; Request: 
 export interface CloseSolutionEvent  { Kind: AgentEventKind.CloseSolution; Request: CloseSolutionRequest }
 export interface CreateSolutionEvent { Kind: AgentEventKind.CreateSolution; Request: CreateSolutionRequest }
 export interface OpenSolutionEvent    { Kind: AgentEventKind.OpenSolution; Request: OpenSolutionRequest }
+export interface BuildSolutionEvent  { Kind: AgentEventKind.BuildSolution; Request: BuildSolutionRequest }
 export interface ToolApprovalEvent   { Kind: AgentEventKind.ToolApproval; Request: ToolApprovalRequest }
 export interface ProposedModelPatchEvent { Kind: AgentEventKind.ProposedModelPatch; Request: ProposedModelPatchRequest }
 export interface TurnCompleteEvent   { Kind: AgentEventKind.TurnComplete }
@@ -398,6 +424,7 @@ export type AgentEvent =
     | CloseSolutionEvent
     | CreateSolutionEvent
     | OpenSolutionEvent
+    | BuildSolutionEvent
     | ToolApprovalEvent
     | ProposedModelPatchEvent
     | TurnCompleteEvent
@@ -455,6 +482,8 @@ export interface IAgentApi
     createSolutionResult(result: CreateSolutionResult): Promise<void>;
     // The renderer's outcome for a pending open_solution call.
     openSolutionResult(result: OpenSolutionResult): Promise<void>;
+    // The renderer's per-member outcome for a pending build_solution call.
+    buildSolutionResult(result: BuildSolutionResult): Promise<void>;
     // Reply to a pending tool-approval card; unblocks the approve_tool hook.
     answerToolApproval(answer: ToolApprovalAnswer): Promise<void>;
     // Read the persistent approval rules for a project (settings surface).

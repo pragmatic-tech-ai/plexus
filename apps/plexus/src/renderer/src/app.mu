@@ -270,6 +270,7 @@ import WorkspaceRefreshService from "./services/workspace/workspace-refresh-serv
 import FilesService from "./services/workspace/files-service.js"
 import SolutionsInfoService from "./services/workspace/solutions-info-service.js"
 import SolutionCloseService from "./services/workspace/solution-close-service.js"
+import BuildSolutionService from "./services/workspace/build-solution-service.js"
 import FileWatchService from "./services/file-watch/file-watch-service.js"
 import EditorReloadService from "./services/file-watch/editor-reload-service.js"
 import ProjectRescanService from "./services/file-watch/project-rescan-service.js"
@@ -521,6 +522,9 @@ Application [ Theme = Pragmatic, Scheme = PragmaticDark ] {
         // Agent `close_solution` tool: closes the active solution or a named member on request.
         // Eagerly resolved in main.js.
         SolutionCloseService
+        // Agent `build_solution` tool: builds every member of the active solution and reports a
+        // per-member outcome. Eagerly resolved in main.js.
+        BuildSolutionService
         // External file-change watcher: watches open project roots and broadcasts
         // changes. Eagerly resolved in main.js so it listens from boot.
         FileWatchService

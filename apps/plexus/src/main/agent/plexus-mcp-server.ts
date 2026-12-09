@@ -36,6 +36,7 @@ import {
     CLOSE_SOLUTION_TOOL_NAME,
     CREATE_SOLUTION_TOOL_NAME,
     OPEN_SOLUTION_TOOL_NAME,
+    BUILD_SOLUTION_TOOL_NAME,
     FILES_TOOL_NAME,
     FILES_TOOL_QUALIFIED,
     FilesMode,
@@ -61,6 +62,8 @@ import {
     type CreateSolutionResult,
     type OpenSolutionRequest,
     type OpenSolutionResult,
+    type BuildSolutionRequest,
+    type BuildSolutionResult,
     type FilesRequest,
     type FilesResult,
     type GetProblemsResult,
@@ -110,6 +113,7 @@ export class PlexusMcpServer
     private readonly pendingCreateSolution = new Map<string, (result: CreateSolutionResult) => void>()
     private readonly pendingOpenSolution = new Map<string, (result: OpenSolutionResult) => void>()
     private readonly pendingCloseSolution = new Map<string, (result: CloseSolutionResult) => void>()
+    private readonly pendingBuildSolution = new Map<string, (result: BuildSolutionResult) => void>()
     private readonly pendingSolutions = new Map<string, (result: SolutionsResult) => void>()
     // Pending tool-approval requests, keyed by minted id → a resolver that takes the
     // user's decision (or a timeout-supplied AllowOnce).
@@ -137,6 +141,8 @@ export class PlexusMcpServer
     private static readonly ModelTimeout = 'Timed out waiting for the Plexus UI to answer the model query.'
     private static readonly CloseSolutionNoWindow = 'No Plexus window is available to close the solution.'
     private static readonly CloseSolutionTimeout = 'Timed out waiting for the Plexus UI to close the solution.'
+    private static readonly BuildSolutionNoWindow = 'No Plexus window is available to build the solution.'
+    private static readonly BuildSolutionTimeout = 'Timed out waiting for the Plexus UI to build the solution.'
     private static readonly SolutionsNoWindow = 'No Plexus window is available to query solutions.'
     private static readonly SolutionsTimeout = 'Timed out waiting for the Plexus UI to answer the solutions query.'
     private static readonly CreateSolutionNoWindow = 'No Plexus window is available to create a solution.'
@@ -153,7 +159,10 @@ export class PlexusMcpServer
 
     // timeoutMs guards refresh_project against a dead/absent renderer so the tool
     // never hangs. ask_user_question has no timeout — the user may take their time.
-    constructor(private readonly timeoutMs = 30000) {}
+    // buildTimeoutMs is a separate, generous guard for build_solution: a whole-solution
+    // artifact build (every member) can be slow, so it gets far longer than the quick
+    // read/refresh round-trips before giving up on the renderer.
+    constructor(private readonly timeoutMs = 30000, private readonly buildTimeoutMs = 600000) {}
 
     // Renderer→server context handoff (via IPC in agent.ts). Set before the turn,
     // cleared on session close.
@@ -383,6 +392,34 @@ export class PlexusMcpServer
         })
     }
 
+    // Deliver the renderer's build outcome to a blocked build_solution call; no-op if stale.
+    public resolveBuildSolution(result: BuildSolutionResult): void
+    {
+        const done = this.pendingBuildSolution.get(result.id)
+        if (done === undefined) return
+        this.pendingBuildSolution.delete(result.id)
+        done(result)
+    }
+
+    // The `build_solution` tool: a direct action, no card and no approval. Emit a BuildSolution
+    // request and await the renderer's per-member outcome, guarded by the generous buildTimeoutMs
+    // (a whole-solution build can be slow).
+    public requestBuildSolution(sessionId: string, req: Omit<BuildSolutionRequest, 'id'>): Promise<BuildSolutionResult>
+    {
+        const id = `bs${(this.seq += 1)}`
+        if (this.sink === undefined) return Promise.resolve({ id, ok: false, members: [], error: PlexusMcpServer.BuildSolutionNoWindow })
+        return new Promise<BuildSolutionResult>((resolve) =>
+        {
+            const timer = setTimeout(() =>
+            {
+                if (this.pendingBuildSolution.delete(id)) resolve({ id, ok: false, members: [], error: PlexusMcpServer.BuildSolutionTimeout })
+            }, this.buildTimeoutMs)
+            // Register BEFORE emitting so a fast reply can't race pending.set.
+            this.pendingBuildSolution.set(id, (result) => { clearTimeout(timer); resolve(result) })
+            this.emit(sessionId, { Kind: AgentEventKind.BuildSolution, Request: { ...req, id } })
+        })
+    }
+
     // Deliver the renderer's card outcome to a blocked create_solution call; no-op if stale.
     public resolveCreateSolution(result: CreateSolutionResult): void
     {
@@ -545,6 +582,7 @@ export class PlexusMcpServer
         for (const [id, done] of [...this.pendingFiles]) { this.pendingFiles.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingModelQuery]) { this.pendingModelQuery.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingCloseSolution]) { this.pendingCloseSolution.delete(id); done({ id, closed: false, error: PlexusMcpServer.ServerClosed }) }
+        for (const [id, done] of [...this.pendingBuildSolution]) { this.pendingBuildSolution.delete(id); done({ id, ok: false, members: [], error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingCreateSolution]) { this.pendingCreateSolution.delete(id); done({ id, created: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingOpenSolution]) { this.pendingOpenSolution.delete(id); done({ id, opened: false, cancelled: true, error: PlexusMcpServer.ServerClosed }) }
         for (const [id, done] of [...this.pendingSolutions]) { this.pendingSolutions.delete(id); done({ id, error: PlexusMcpServer.ServerClosed }) }
@@ -729,6 +767,25 @@ export class PlexusMcpServer
             async ({ ref }) =>
             {
                 const result = await this.requestCloseSolution(sessionId, { ref })
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            },
+        )
+
+        server.registerTool(
+            BUILD_SOLUTION_TOOL_NAME,
+            {
+                title: 'Build the active solution',
+                description:
+                    'Builds every member of the active solution into its build artifacts and returns a per-member '
+                    + 'outcome. Optional `flavor` overrides each member\'s default build flavor; omit it to build '
+                    + 'each member\'s default. A member with no applicable build system is reported as "skipped". '
+                    + 'Returns { ok, members:[{ name, ok, status, outputPath?, artifacts?, problems[] }] }; `ok` is '
+                    + 'true only when every member built or was skipped. A whole-solution build can take a while.',
+                inputSchema: { flavor: z.string().optional() },
+            },
+            async ({ flavor }) =>
+            {
+                const result = await this.requestBuildSolution(sessionId, { flavor })
                 return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
             },
         )
