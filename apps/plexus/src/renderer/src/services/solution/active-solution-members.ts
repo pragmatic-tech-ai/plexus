@@ -74,11 +74,17 @@ export class ActiveSolutionMembers
     public ResolveByPath(path: string): IResolvedProject | undefined
     {
         const target = path.replace(/\\/g, ActiveSolutionMembers.Separator)
-        return this.Resolved().find((r) =>
+        let best: IResolvedProject | undefined
+        let bestLength = -1
+        for (const r of this.Resolved())
         {
             const folder = r.Folder.replace(/\\/g, ActiveSolutionMembers.Separator).replace(/\/+$/, '')
-            return target === folder || target.startsWith(folder + ActiveSolutionMembers.Separator)
-        })
+            // An empty/root folder would prefix-match every absolute path; never match it.
+            if (folder === '') continue
+            const inside = target === folder || target.startsWith(folder + ActiveSolutionMembers.Separator)
+            if (inside && folder.length > bestLength) { best = r; bestLength = folder.length }
+        }
+        return best
     }
 
     // Call `onChange` whenever the resolved set may have changed: the active

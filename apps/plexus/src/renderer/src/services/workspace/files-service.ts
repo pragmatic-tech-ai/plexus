@@ -23,6 +23,9 @@ export class FilesService extends ServiceBase
     private static readonly Separator = '/'
     private static readonly Backslash = /\\/g
     private static readonly ParentSegment = '..'
+    private static readonly CurrentSegment = '.'
+    private static readonly DriveLetter = /^[A-Za-z]:/
+    private static readonly RootPath = 'Path must name a file or folder inside the project; the project root cannot be modified.'
 
     private readonly agent: IAgentApi
     private readonly unsubscribe: () => void
@@ -60,6 +63,10 @@ export class FilesService extends ServiceBase
         const member = ActiveSolutionMembers.From(this.Provider).ResolveByPath(req.ref)
         if (member === undefined) return { id: req.id, error: FilesService.NotOpen }
         if (!FilesService.IsSafePath(req.path)) return { id: req.id, error: FilesService.BadPath }
+        if (req.mode !== FilesMode.Read && req.mode !== FilesMode.List && FilesService.IsRootPath(req.path))
+        {
+            return { id: req.id, error: FilesService.RootPath }
+        }
         const storage: IStorage = member.Storage
         switch (req.mode)
         {
@@ -76,7 +83,7 @@ export class FilesService extends ServiceBase
                 return { id: req.id, ok: true }
             case FilesMode.Move:
                 if (req.to === undefined) return { id: req.id, error: FilesService.MissingTo }
-                if (!FilesService.IsSafePath(req.to)) return { id: req.id, error: FilesService.BadPath }
+                if (!FilesService.IsSafePath(req.to) || FilesService.IsRootPath(req.to)) return { id: req.id, error: FilesService.BadPath }
                 await storage.Rename(req.path, req.to)
                 return { id: req.id, ok: true }
             case FilesMode.Delete:
@@ -87,11 +94,18 @@ export class FilesService extends ServiceBase
         }
     }
 
+    // True for '' or a path made only of '.' segments (the project root itself).
+    private static IsRootPath(path: string): boolean
+    {
+        return path.replace(FilesService.Backslash, FilesService.Separator).split(FilesService.Separator)
+            .every((seg) => seg === '' || seg === FilesService.CurrentSegment)
+    }
+
     // Project-relative and confined: not absolute (POSIX '/', drive letter, UNC) and no '..' segment.
     private static IsSafePath(path: string): boolean
     {
         const p = path.replace(FilesService.Backslash, FilesService.Separator)
-        if (p.startsWith(FilesService.Separator) || /^[A-Za-z]:/.test(p)) return false
+        if (p.startsWith(FilesService.Separator) || FilesService.DriveLetter.test(p)) return false
         return !p.split(FilesService.Separator).includes(FilesService.ParentSegment)
     }
 }

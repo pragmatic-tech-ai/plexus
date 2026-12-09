@@ -109,6 +109,11 @@ export class PlexusMcpServer
     // Monotonic id source — no Date.now/Math.random (keeps behaviour deterministic
     // and dependency-free).
     private seq = 0
+    private static readonly FilesNoWindow = 'No Plexus window is available to access files.'
+    private static readonly FilesTimeout = 'Timed out waiting for the Plexus UI to complete the file operation.'
+    private static readonly FilesClosed = 'Server closed.'
+    private static readonly DenyBehavior = 'deny'
+
     // One transport per MCP session (the CLI initialises once, then reuses it).
     private readonly transports = new Map<string, StreamableHTTPServerTransport>()
 
@@ -118,10 +123,6 @@ export class PlexusMcpServer
 
     // timeoutMs guards refresh_project against a dead/absent renderer so the tool
     // never hangs. ask_user_question has no timeout — the user may take their time.
-    private static readonly FilesNoWindow = 'No Plexus window is available to access files.'
-    private static readonly FilesTimeout = 'Timed out waiting for the Plexus UI to complete the file operation.'
-    private static readonly FilesClosed = 'Server closed.'
-
     constructor(private readonly timeoutMs = 30000) {}
 
     // Renderer→server context handoff (via IPC in agent.ts). Set before the turn,
@@ -293,7 +294,7 @@ export class PlexusMcpServer
         if (req.mode === FilesMode.Write || req.mode === FilesMode.Move || req.mode === FilesMode.Delete)
         {
             const verdict = await this.requestApproval(sessionId, FILES_TOOL_QUALIFIED, req)
-            if (verdict.behavior === 'deny') return { id, error: verdict.message }
+            if (verdict.behavior === PlexusMcpServer.DenyBehavior) return { id, error: verdict.message }
         }
         return new Promise<FilesResult>((resolve) =>
         {

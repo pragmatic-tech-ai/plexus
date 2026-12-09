@@ -25,10 +25,10 @@ class FilesHarness
         manager.RegisterOn(this.provider)
     }
 
+    public static Settle(): Promise<void> { return new Promise((r) => setTimeout(r, 0)) }
+
     public Push(e: AgentEvent): void { this.handler?.({ SessionId: '', Event: e }) }
 }
-
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
 describe('FilesService', () => {
     beforeEach(() => { delete (globalThis as unknown as { api?: unknown }).api })
@@ -39,7 +39,7 @@ describe('FilesService', () => {
         await h.storage.WriteText('a.todl', 'hi')
         new FilesService(h.provider)
         h.Push({ Kind: AgentEventKind.Files, Request: { id: 'f1', mode: FilesMode.Read, ref: '/p/a', path: 'a.todl' } })
-        await settle()
+        await FilesHarness.Settle()
         expect(h.files[0]).toEqual({ id: 'f1', text: 'hi' })
     })
 
@@ -48,7 +48,7 @@ describe('FilesService', () => {
         await h.storage.WriteText('a.todl', 'hi')
         new FilesService(h.provider)
         h.Push({ Kind: AgentEventKind.Files, Request: { id: 'f3', mode: FilesMode.List, ref: '/p/a/sub', path: '' } })
-        await settle()
+        await FilesHarness.Settle()
         expect(h.files[0]!.entries).toEqual([{ name: 'a.todl', isDirectory: false }])
     })
 
@@ -56,7 +56,7 @@ describe('FilesService', () => {
         const h = new FilesHarness()
         new FilesService(h.provider)
         h.Push({ Kind: AgentEventKind.Files, Request: { id: 'f2', mode: FilesMode.List, ref: '/nope', path: '' } })
-        await settle()
+        await FilesHarness.Settle()
         expect(h.files[0]!.error).toMatch(/not open|no solution|unresolved/i)
     })
 
@@ -64,7 +64,7 @@ describe('FilesService', () => {
         const h = new FilesHarness()
         new FilesService(h.provider)
         h.Push({ Kind: AgentEventKind.Files, Request: { id: 'f4', mode: FilesMode.Write, ref: '/p/a', path: '../x', content: 'x' } })
-        await settle()
+        await FilesHarness.Settle()
         expect(h.files[0]!.error).toBeDefined()
         expect(await h.storage.Exists('../x')).toBe(false)
     })
@@ -73,7 +73,7 @@ describe('FilesService', () => {
         const h = new FilesHarness()
         new FilesService(h.provider)
         h.Push({ Kind: AgentEventKind.Files, Request: { id: 'f5', mode: FilesMode.Write, ref: '/p/a', path: '/etc/x', content: 'x' } })
-        await settle()
+        await FilesHarness.Settle()
         expect(h.files[0]!.error).toBeDefined()
     })
 
@@ -81,15 +81,15 @@ describe('FilesService', () => {
         const h = new FilesHarness()
         new FilesService(h.provider)
         h.Push({ Kind: AgentEventKind.Files, Request: { id: 'w', mode: FilesMode.Write, ref: '/p/a', path: 'n.todl', content: 'v' } })
-        await settle()
+        await FilesHarness.Settle()
         expect(h.files[0]).toEqual({ id: 'w', ok: true })
         expect(await h.storage.ReadText('n.todl')).toBe('v')
         h.Push({ Kind: AgentEventKind.Files, Request: { id: 'm', mode: FilesMode.Move, ref: '/p/a', path: 'n.todl', to: 'o.todl' } })
-        await settle()
+        await FilesHarness.Settle()
         expect(h.files[1]).toEqual({ id: 'm', ok: true })
         expect(await h.storage.ReadText('o.todl')).toBe('v')
         h.Push({ Kind: AgentEventKind.Files, Request: { id: 'd', mode: FilesMode.Delete, ref: '/p/a', path: 'o.todl' } })
-        await settle()
+        await FilesHarness.Settle()
         expect(h.files[2]).toEqual({ id: 'd', ok: true })
         expect(await h.storage.Exists('o.todl')).toBe(false)
     })
@@ -98,7 +98,22 @@ describe('FilesService', () => {
         const h = new FilesHarness()
         new FilesService(h.provider)
         h.Push({ Kind: AgentEventKind.Files, Request: { id: 'm1', mode: FilesMode.Move, ref: '/p/a', path: 'a', to: '../b' } })
-        await settle()
+        await FilesHarness.Settle()
         expect(h.files[0]!.error).toBeDefined()
+    })
+
+    test('write/move/delete of the project root (empty or "." path) is rejected', async () => {
+        const h = new FilesHarness()
+        new FilesService(h.provider)
+        const modes = [FilesMode.Write, FilesMode.Delete, FilesMode.Move]
+        for (const [i, mode] of modes.entries())
+        {
+            h.Push({ Kind: AgentEventKind.Files, Request: { id: `r${i}`, mode, ref: '/p/a', path: i === 1 ? '.' : '', content: 'x', to: 'z' } })
+            await FilesHarness.Settle()
+            expect(h.files[i]!.error).toMatch(/root/i)
+        }
+        h.Push({ Kind: AgentEventKind.Files, Request: { id: 'l', mode: FilesMode.List, ref: '/p/a', path: '' } })
+        await FilesHarness.Settle()
+        expect(h.files[3]!.error).toBeUndefined()
     })
 })
