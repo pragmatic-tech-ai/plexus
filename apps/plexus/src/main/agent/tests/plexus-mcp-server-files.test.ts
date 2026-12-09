@@ -1,7 +1,9 @@
-import { describe, test, expect } from 'vitest'
+import { describe, test, expect, afterEach } from 'vitest'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { PlexusMcpServer } from '../plexus-mcp-server.js'
 import {
-    AgentEventKind, FilesMode, ToolApprovalDecision,
+    AgentEventKind, FilesMode, FILES_TOOL_NAME, ToolApprovalDecision,
     type AgentEvent, type FilesEvent, type FilesRequest, type FilesResult, type ToolApprovalEvent,
 } from '../../../shared/agent-api.js'
 
@@ -88,5 +90,45 @@ describe('PlexusMcpServer — files', () => {
         const p = f.Request({ mode: FilesMode.Read })
         await f.server.close()
         expect((await p).error).toMatch(/closed/i)
+    })
+})
+
+class FilesProtocolFixture
+{
+    public server: PlexusMcpServer | undefined
+    public client: Client | undefined
+
+    public async Connect(): Promise<Client>
+    {
+        this.server = new PlexusMcpServer()
+        await this.server.listen()
+        this.client = new Client({ name: 'test-client', version: '1.0.0' })
+        await this.client.connect(new StreamableHTTPClientTransport(new URL(this.server.Url)))
+        return this.client
+    }
+
+    public async Close(): Promise<void>
+    {
+        await this.client?.close()
+        await this.server?.close()
+        this.client = undefined
+        this.server = undefined
+    }
+}
+
+describe('PlexusMcpServer — files over the MCP protocol', () => {
+    const fixture = new FilesProtocolFixture()
+    afterEach(async () => { await fixture.Close() })
+
+    test('a real client files call with no sink wired returns the error payload (no hang)', async () => {
+        const client = await fixture.Connect()
+        const result = await client.callTool({
+            name: FILES_TOOL_NAME, arguments: { mode: FilesMode.Read, ref: '/p/a', path: 'a.todl' },
+        })
+        const text = (result.content as Array<{ type: string; text: string }>)[0]!.text
+        const payload = JSON.parse(text) as FilesResult
+        expect(typeof payload.id).toBe('string')
+        expect((payload.error ?? '').length).toBeGreaterThan(0)
+        expect(payload.text).toBeUndefined()
     })
 })

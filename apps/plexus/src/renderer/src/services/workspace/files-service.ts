@@ -109,3 +109,5 @@ export class FilesService extends ServiceBase
         return !p.split(FilesService.Separator).includes(FilesService.ParentSegment)
     }
 }
+
+export default FilesService

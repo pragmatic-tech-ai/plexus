@@ -267,6 +267,7 @@ import HelpOverlayResources from "@pragmatic-tech-ai/plexus-core/renderer/help/h
 import BoardViewpointsEditor from "./modules/architecture-projects/services/board-viewpoints-editor.js"
 import DiagnosticsService from "@pragmatic-tech-ai/plexus-core/renderer/diagnostics/diagnostics-service.js"
 import WorkspaceRefreshService from "./services/workspace/workspace-refresh-service.js"
+import FilesService from "./services/workspace/files-service.js"
 import FileWatchService from "./services/file-watch/file-watch-service.js"
 import EditorReloadService from "./services/file-watch/editor-reload-service.js"
 import ProjectRescanService from "./services/file-watch/project-rescan-service.js"
@@ -509,6 +510,9 @@ Application [ Theme = Pragmatic, Scheme = PragmaticDark ] {
         // refresh_project (re-scan + re-validate + reply). Eagerly resolved in
         // main.js so it's listening before the first turn.
         WorkspaceRefreshService
+        // Agent `files` tool: subscribes to the agent event stream and services
+        // read/list/write/move/delete on solution members. Eagerly resolved in main.js.
+        FilesService
         // External file-change watcher: watches open project roots and broadcasts
         // changes. Eagerly resolved in main.js so it listens from boot.
         FileWatchService

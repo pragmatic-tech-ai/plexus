@@ -29,6 +29,7 @@ import { attachTitleBar, removeSplash, TitleService, MenuDragRegion } from '@pra
 import { BackgroundWorkService } from '@pragmatic-tech-ai/plexus-core/renderer/modules/background-work'
 import { SolutionExplorerService, SolutionWorkspaceService, ProjectCommandsService, LiveValidationSync } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-explorer'
 import { WorkspaceRefreshService } from './services/workspace/workspace-refresh-service.js'
+import { FilesService } from './services/workspace/files-service.js'
 import { FileWatchService } from './services/file-watch/file-watch-service.js'
 import { EditorReloadService } from './services/file-watch/editor-reload-service.js'
 import { ProjectRescanService } from './services/file-watch/project-rescan-service.js'
@@ -152,6 +153,8 @@ try {
     // Construct the workspace-refresh service now so it subscribes to agent
     // events before any turn runs (it isn't tied to a visible panel).
     app.Services.get(WorkspaceRefreshService.Key)
+    // Same for the agent `files` tool handler.
+    app.Services.get(FilesService.Key)
     // Construct the file-watch service now so it watches open project roots from
     // boot (it isn't tied to a visible panel); its consumers resolve it too.
     app.Services.get(FileWatchService.Key)
