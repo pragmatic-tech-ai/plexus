@@ -25,7 +25,7 @@ import { SolutionManagerService, type SolutionMember } from '@pragmatic-tech-ai/
 import type { AccountTargets, TargetRef } from '../../../../shared/account-api.js'
 import type { IContentMutations } from './content-mutations.js'
 import { SolutionWorkspaceService } from './solution-workspace-service.js'
-import { PublishToEnvironmentContributor } from './publish-to-environment-contributor.js'
+import { RemoteFlavorBuilder } from './remote-flavor-builder.js'
 import { SilentTaskProgress } from './build-progress-reporter.js'
 import { AccountServiceKey } from '../../account/account-service.js'
 import { EnvSolutionListerKey } from '../../env-solutions/index.js'
@@ -218,7 +218,7 @@ export class ProjectCommandsService extends ServiceBase
     // path, SolutionMember.Ref.path) into that member's build-remote dir, non-interactively, and
     // return the output dir. This is the non-interactive sibling of the Publish / Run-Test
     // contributors' interactive build: it ensures the member's generated content is present (as
-    // they do) and then runs the SAME shared build body (PublishToEnvironmentContributor.BuildRemote)
+    // they do) and then runs the SAME shared build body (RemoteFlavorBuilder.BuildRemote)
     // the contributors run — same html-bundle-remote flavor, same build-remote output root — so the
     // output lands exactly where the deploy gate expects it, only with the progress reporting
     // silenced (no task row). The Task 6/7 deploy + run cards call this. A missing member / absent
@@ -234,7 +234,7 @@ export class ProjectCommandsService extends ServiceBase
             const storage = member.Storage
             if (storage === undefined) return { error: ProjectCommandsService.UnresolvedMemberMessage }
             await this.mutations.EnsureMemberGenerated(member)
-            const outputDir = await PublishToEnvironmentContributor.BuildRemote(build, storage, new SilentTaskProgress())
+            const outputDir = await RemoteFlavorBuilder.BuildRemote(build, storage, new SilentTaskProgress())
             return { outputDir }
         }
         catch (e)
