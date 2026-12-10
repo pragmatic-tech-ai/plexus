@@ -8,6 +8,12 @@ import { BackgroundWorkService } from '@pragmatic-tech-ai/plexus-core/renderer/m
 import { ChatStore } from '../chat-store.js'
 import { ChatSessionsService, seedInvocation } from '../chat-sessions-service.js'
 import { AgentModel } from '../agent-model.js'
+import { NewProjectCard } from '../new-project-card.js'
+import { ProjectCommandsService } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-explorer/services/project-commands-service.js'
+import { SolutionOriginRegistry } from '@pragmatic-tech-ai/plexus-core/renderer/modules/solution-explorer/services/solution-origin-registry.js'
+import { FileSystemService } from '@pragmatic-tech-ai/plexus-core/renderer/modules/storage/index.js'
+import { TargetSource } from '@pragmatic-tech-ai/plexus-core/shared/account-api.js'
+import { SolutionManagerService } from '@pragmatic-tech-ai/todl'
 
 function fakeAgent()
 {
@@ -372,4 +378,38 @@ test('RunAgentSkill opens a titled conversation and submits a background task', 
     expect(submitted).toHaveLength(1)
     expect(submitted[0].title).toBe('security-review · Billing')
     expect(typeof submitted[0].open).toBe('function')
+})
+
+// The agent's create_project card builds its form through the real ProjectCommandsService, so the
+// form is origin-aware: a remote (dev-environment) active solution gets a solution-targeted form
+// (no Location row); a local one keeps the Location picker.
+async function createProjectCardFor(remote: boolean): Promise<NewProjectCard>
+{
+    const { svc, provider } = makeService()
+    const solution = { Name: 'billing', Storage: {} }
+    provider.registerInstance(SolutionManagerService.Key, { ActiveSolution: solution } as never)
+    provider.registerInstance(SolutionManagerService.ProjectFactoryRegistryKey, { All: () => [] } as never)
+    provider.registerInstance(FileSystemService.Key, {} as never)
+    const origins = new SolutionOriginRegistry()
+    if (remote) origins.Register(solution as never, { Name: 'prod', Source: TargetSource.Console }, 'billing')
+    provider.registerInstance(SolutionOriginRegistry.Key, origins)
+    provider.registerInstance(ProjectCommandsService.Key, new ProjectCommandsService(provider))
+    const chat = svc.NewConversation()
+    bridge.emit({ SessionId: chat.Id, Event: { Kind: AgentEventKind.CreateProject, Request: { id: 'cp-1', prefill: { name: 'Acme' } } } })
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    const card = chat.Transcript.ToArray().find((x) => x instanceof NewProjectCard) as NewProjectCard | undefined
+    expect(card).toBeDefined()
+    return card!
+}
+
+test('handleCreateProject builds a solution-targeted form when the active solution is remote', async () => {
+    const card = await createProjectCardFor(true)
+    expect(card.Form!.TargetsActiveSolution).toBe(true)
+    expect(card.Form!.ShowLocation).toBe(false)
+})
+
+test('handleCreateProject builds a Location form when the active solution is local', async () => {
+    const card = await createProjectCardFor(false)
+    expect(card.Form!.TargetsActiveSolution).toBe(false)
+    expect(card.Form!.ShowLocation).toBe(true)
 })

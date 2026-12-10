@@ -125,6 +125,31 @@ describe('PlexusMcpServer — create_project', () => {
     })
 })
 
+describe('PlexusMcpServer — create_project (remote active solution)', () => {
+    test('create_project for a remote active solution returns the created member without a local location', async () => {
+        const { server, client } = await connect()
+        let prefill: { name?: string; location?: string } | undefined
+        server.setSink((t) => {
+            const event = t.Event
+            if (event.Kind !== AgentEventKind.CreateProject) return
+            prefill = event.Request.prefill
+            // The renderer creates INTO the active dev-environment solution: the outcome carries the member, not a local path.
+            server.resolveCreate({ id: event.Request.id, created: true, folder: 'acme', name: 'Acme', type: 'board' })
+        })
+
+        const result = await client.callTool({ name: CREATE_PROJECT_TOOL_NAME, arguments: { name: 'Acme', type: 'board' } })
+        expect(prefill?.name).toBe('Acme')
+        expect(prefill?.location).toBeUndefined()
+        const text = (result.content as Array<{ type: string; text: string }>)[0]!.text
+        expect(JSON.parse(text)).toMatchObject({ created: true, folder: 'acme', name: 'Acme' })
+
+        const { tools } = await client.listTools()
+        const tool = tools.find((t) => t.name === CREATE_PROJECT_TOOL_NAME)!
+        expect(tool.inputSchema.required ?? []).not.toContain('location')
+        expect(tool.description).toContain('dev environment')
+    })
+})
+
 describe('PlexusMcpServer — ask_user_question', () => {
     test('a tool call emits a Question event and blocks until resolveAnswer answers', async () => {
         const { server, client } = await connect()

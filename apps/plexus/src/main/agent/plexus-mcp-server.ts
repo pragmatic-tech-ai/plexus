@@ -170,6 +170,13 @@ export class PlexusMcpServer
     private static readonly RunTestNoWindow = 'No Plexus window is available to run a test.'
     private static readonly OpenSolutionNoWindow = 'No Plexus window is available to open a solution.'
     private static readonly ServerClosed = 'Server closed.'
+    private static readonly CreateProjectDescription =
+        'Open the New Project form in the chat so the user can create a project. Optionally '
+        + 'prefill `name`, `type`, `location`, and — for a type that binds bases (a library binds '
+        + '`metaModels`; an architecture binds `metaModels` plus `libraries`) — the base bindings by '
+        + 'published id + version. The user reviews and confirms (or cancels). Returns the created '
+        + 'project\'s folder and name, or a cancelled/error outcome. `location` is ignored when the '
+        + 'active solution was opened from a dev environment — the project is created inside that solution.'
     private static readonly DenyBehavior = 'deny'
 
     // One transport per MCP session (the CLI initialises once, then reuses it).
@@ -763,12 +770,7 @@ export class PlexusMcpServer
             CREATE_PROJECT_TOOL_NAME,
             {
                 title: 'Create a new Plexus project',
-                description:
-                    'Open the New Project form in the chat so the user can create a project. Optionally '
-                    + 'prefill `name`, `type`, `location`, and — for a type that binds bases (a library binds '
-                    + '`metaModels`; an architecture binds `metaModels` plus `libraries`) — the base bindings by '
-                    + 'published id + version. The user reviews and confirms (or cancels). Returns the created '
-                    + 'project\'s folder and name, or a cancelled/error outcome.',
+                description: PlexusMcpServer.CreateProjectDescription,
                 inputSchema: {
                     name: z.string().optional(),
                     type: z.string().optional(),
