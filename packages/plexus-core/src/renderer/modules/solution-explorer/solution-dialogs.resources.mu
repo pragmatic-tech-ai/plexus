@@ -62,12 +62,19 @@ resources SolutionDialogsResources {
             TextBlock [ Style = @Body, Text = "Name", Foreground = @Fg1 ]
             TextBox [ Text = $Name, Margin = (0,4,0,14) ]
 
-            TextBlock [ Style = @Body, Text = "Location", Foreground = @Fg1 ]
-            DockPanel [ LastChildFill = true, Margin = (0,4,0,8) ] {
-                Button [ DockPanel.Dock = Right, Variant = Outlined, Command = $BrowseCommand, Margin = (8,0,0,0) ] {
-                    TextBlock [ Text = "Browse…" ]
+            // Local mode: pick a folder. Targeting the active remote solution: no folder, a caption instead.
+            StackPanel [ Orientation = Vertical, Visibility = $ShowLocation << ToVisibility ] {
+                TextBlock [ Style = @Body, Text = "Location", Foreground = @Fg1 ]
+                DockPanel [ LastChildFill = true, Margin = (0,4,0,8) ] {
+                    Button [ DockPanel.Dock = Right, Variant = Outlined, Command = $BrowseCommand, Margin = (8,0,0,0) ] {
+                        TextBlock [ Text = "Browse…" ]
+                    }
+                    TextBox [ Text = $Location ]
                 }
-                TextBox [ Text = $Location ]
+            }
+            StackPanel [ Orientation = Horizontal, Visibility = $TargetsActiveSolution << ToVisibility, Margin = (0,0,0,8) ] {
+                TextBlock [ Style = @Body, Text = "Will be created in ", Foreground = @Fg2 ]
+                TextBlock [ Style = @Body, Text = $SolutionTargetName, Foreground = @Fg1 ]
             }
 
             // References — one consolidated tree (Meta-models + Libraries groups),

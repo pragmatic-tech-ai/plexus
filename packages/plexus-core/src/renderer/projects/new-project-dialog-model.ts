@@ -86,6 +86,11 @@ export class NewProjectDialogModel extends MuralBase
         NewProjectDialogModel, 'Roots', undefined as unknown as ObservableCollection<ReferenceNode>, MetaData.None)
     static readonly ShowReferencesKey = MuralBase.RegisterProperty<boolean>(
         NewProjectDialogModel, 'ShowReferences', false, MetaData.None)
+    // False when the form targets the active remote solution: there is no local folder to pick.
+    static readonly ShowLocationKey = MuralBase.RegisterProperty<boolean>(
+        NewProjectDialogModel, 'ShowLocation', true, MetaData.None)
+    static readonly SolutionTargetNameKey = MuralBase.RegisterProperty<string>(
+        NewProjectDialogModel, 'SolutionTargetName', '', MetaData.None)
     static readonly ErrorKey = MuralBase.RegisterProperty<string>(NewProjectDialogModel, 'Error', '', MetaData.None)
     static readonly CanConfirmKey = MuralBase.RegisterProperty<boolean>(NewProjectDialogModel, 'CanConfirm', false, MetaData.None)
     static readonly BrowseCommandKey = MuralBase.RegisterProperty<ICommand>(
@@ -112,9 +117,14 @@ export class NewProjectDialogModel extends MuralBase
         metaModels: readonly BaseRef[] = [],
         // The published libraries offered when an OffersLibraries type is chosen.
         libraries: readonly BaseRef[] = [],
+        // The active remote solution's display name when the form creates into it; undefined = the
+        // local browse mode (a Location is picked and required).
+        solutionTarget?: string,
     )
     {
         super()
+        this.set_property_value(NewProjectDialogModel.ShowLocationKey, solutionTarget === undefined)
+        this.set_property_value(NewProjectDialogModel.SolutionTargetNameKey, solutionTarget ?? '')
         this.metaModelRefs = metaModels
         this.libraryRefs = libraries
         const types = new ObservableCollection<ProjectTypeChoice>()
@@ -125,7 +135,7 @@ export class NewProjectDialogModel extends MuralBase
         }
         this.set_property_value(NewProjectDialogModel.TypesKey, types)
         this.set_property_value(NewProjectDialogModel.RootsKey, new ObservableCollection<ReferenceNode>())
-        this.set_property_value(NewProjectDialogModel.BrowseCommandKey, new RelayCommand(() => void this.browse()))
+        this.set_property_value(NewProjectDialogModel.BrowseCommandKey, new RelayCommand(() => void this.browse(), () => this.ShowLocation))
         this.set_property_value(NewProjectDialogModel.ConfirmCommandKey, new RelayCommand(() => void this.confirm(), () => this.CanConfirm))
         // The Confirm button binds the command only: CanConfirm is its CanExecute, so a change of
         // CanConfirm (recompute re-writes it on every input change) is a CanExecuteChanged.
@@ -147,6 +157,9 @@ export class NewProjectDialogModel extends MuralBase
     public set Name(v: string) { this.set_property_value(NewProjectDialogModel.NameKey, v) }
     public get Location(): string { return this.get_property_value(NewProjectDialogModel.LocationKey) }
     public set Location(v: string) { this.set_property_value(NewProjectDialogModel.LocationKey, v) }
+    public get ShowLocation(): boolean { return this.get_property_value(NewProjectDialogModel.ShowLocationKey) }
+    public get SolutionTargetName(): string { return this.get_property_value(NewProjectDialogModel.SolutionTargetNameKey) }
+    public get TargetsActiveSolution(): boolean { return !this.ShowLocation }
     public get Roots(): ObservableCollection<ReferenceNode> { return this.get_property_value(NewProjectDialogModel.RootsKey) }
     public get ShowReferences(): boolean { return this.get_property_value(NewProjectDialogModel.ShowReferencesKey) }
     // The leaf nodes under each group (empty when the group is not shown) — the
@@ -205,6 +218,7 @@ export class NewProjectDialogModel extends MuralBase
 
     private async browse(): Promise<void>
     {
+        if (!this.ShowLocation) return
         const folder = await this.fs.OpenFolder({ Title: 'Choose a location for the new project folder' })
         if (folder !== null) this.Location = folder
     }
@@ -216,7 +230,7 @@ export class NewProjectDialogModel extends MuralBase
         const result: NewProjectResult = {
             type: type.Type,
             name: this.Name.trim(),
-            location: this.Location,
+            location: this.ShowLocation ? this.Location : '',
             // A meta-model-requiring type carries the (≥1) checked meta-models.
             ...(type.RequiresMetaModel ? { metaModels: this.SelectedMetaModels } : {}),
             // An OffersLibraries type carries the (possibly empty) checked set.
@@ -233,7 +247,7 @@ export class NewProjectDialogModel extends MuralBase
         const metaOk = this.SelectedType?.RequiresMetaModel !== true || this.SelectedMetaModels.length > 0
         const ok = this.SelectedType !== undefined
             && this.Name.trim().length > 0
-            && this.Location.length > 0
+            && (!this.ShowLocation || this.Location.length > 0)
             && metaOk
         this.set_property_value(NewProjectDialogModel.CanConfirmKey, ok)
         if (ok) this.set_property_value(NewProjectDialogModel.ErrorKey, '')

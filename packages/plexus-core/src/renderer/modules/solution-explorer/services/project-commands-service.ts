@@ -297,6 +297,7 @@ export class ProjectCommandsService extends ServiceBase
         close: (result?: NewProjectResult) => void,
         prefill?: CreateProjectPrefill): Promise<NewProjectDialogModel>
     {
+        const target = this.RemoteActiveSolution()
         const vm = new NewProjectDialogModel(
             this.TypeChoices(),
             this.fs,
@@ -304,6 +305,7 @@ export class ProjectCommandsService extends ServiceBase
             close,
             await this.PublishedMetaModels(),
             await this.PublishedLibraries(),
+            target?.Name,
         )
         ProjectCommandsService.ApplyPrefill(vm, prefill)
         return vm

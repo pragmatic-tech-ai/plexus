@@ -137,6 +137,7 @@ describe('ProjectCommandsService', () =>
         expect(h.LocalOpened).toEqual(['/work/p'])
         expect(h.LocalCreated).toContain('/work/p')
         expect(h.Remote.Files.size).toBe(0)
+        expect(h.Remote.ExistsProbes).toEqual([])
     })
 
     it("ValidateNewProject uses the active solution's remote storage for a remote solution", async () =>
