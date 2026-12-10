@@ -129,6 +129,16 @@ describe('ProjectCommandsService', () =>
         expect(h.ExplicitBackendCreates).toEqual([])
     })
 
+    it('CreateProject treats a remote-origin solution with no storage as local', async () =>
+    {
+        const h = new CreateHarness(true)
+        ;(h.Solution as { Storage?: unknown }).Storage = undefined
+        const outcome = await h.Service().CreateProject({ type: 'architecture', name: 'p', location: '/work' })
+        expect(outcome.created).toBe(true)
+        expect(h.Remote.Files.size).toBe(0)
+        expect(h.LocalOpened).toEqual(['/work/p'])
+    })
+
     it('CreateProject local still passes the chosen location', async () =>
     {
         const h = new CreateHarness(false)

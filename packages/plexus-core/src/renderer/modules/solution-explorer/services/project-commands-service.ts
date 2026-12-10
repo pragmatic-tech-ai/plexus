@@ -399,7 +399,7 @@ export class ProjectCommandsService extends ServiceBase
         const solution = this.Provider.getRequired(SolutionManagerService.Key).ActiveSolution
         if (solution === undefined) return undefined
         const origin = this.Provider.get(SolutionOriginRegistry.Key)?.Get(solution)
-        return origin !== undefined ? solution : undefined
+        return origin !== undefined && solution.Storage !== undefined ? solution : undefined
     }
 
     // Join an ABSOLUTE OS location with a subfolder name using the location's own separator
