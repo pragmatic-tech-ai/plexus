@@ -36,10 +36,10 @@ jobs:
           {
             printf 'registry=https://registry.npmjs.org/\n'
             printf '@pragmatic-tech-ai:registry=https://npm.pkg.github.com\n'
-            printf '//npm.pkg.github.com/:_authToken=%s\n' "${PACKAGES_TOKEN}"
+            printf '//npm.pkg.github.com/:_authToken=%s\n' "${CI_TOKEN}"
           } > .npmrc
         env:
-          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+          CI_TOKEN: ${{ secrets.CI_TOKEN }}
       # `npm ci` (NOT `npm install`): the committed lock's @pragmatic-tech-ai
       # entries have no resolved URL, so a plain `npm install` re-resolves the
       # scope and drifts the dependency tree out from under plexus-core's tsc
